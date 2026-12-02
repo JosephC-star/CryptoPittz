@@ -1,8 +1,11 @@
 # Claim-only eligibility review — December 2, 2026
 
 This development branch adds an offline eligibility review, based on the earlier
-preview's custody replay. No UI, live-site, LP, contract or signing changes are made.
+preview's custody replay. No UI, live-site, LP or signing changes are made.
 The old preview branch remains a historical dependency, not a production candidate.
+The owner has since confirmed weekly payouts over 6.3 years. See
+`claim-only-weekly-policy.md` for the separate revised Devnet contract source and
+the superseded biweekly notes. That source change does not modify the deployment.
 
 ## Run
 
@@ -65,9 +68,10 @@ model's draft tier weights or weekly emission schedule for production.
    independent event completeness. The original baseline is provisional.
 2. Replay the later November 8–10 rehearsal if its complete follow-up can be
    recovered; it is a different interval and should not be conflated with this one.
-3. Reconcile the approved biweekly budget table, launch date, duration and exact
-   tier weights. The old preview uses a draft 6.3-year weekly model. Do not turn its
-   423,414.683044 BONEZ practice budget into a biweekly production amount.
+3. Generate the final weekly budget table after the launch date and exact calendar
+   end convention are settled, and reconcile exact tier weights and token units.
+   Weekly payouts over 6.3 years are now owner-confirmed; the old draft weekly
+   model's remaining assumptions are not automatically approved by that correction.
 4. Feed verified eligibility into a reviewed allocation/publication adapter and
    isolated claim-page integration. Preserve 33m funding, Vice20%, 48-hour holding,
    snapshot-owner entitlement and fixed-team unclaimed settlement; omit LP work.
