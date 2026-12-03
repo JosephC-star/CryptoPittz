@@ -51,3 +51,10 @@ test('Devnet logout cannot clear a Mainnet session', () => {
   storage.clear();
   assert.equal(data.get('sdk-dapp'), 'mainnet'); assert.equal(storage.length, 0);
 });
+test('publisher SDK storage stays separate from claimant and Mainnet sessions', () => {
+  const data=new Map([['sdk-dapp','mainnet']]);
+  const backing={get length(){return data.size;},key:i=>[...data.keys()][i]??null,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  const claimant=isolatedStorage(backing),publisher=isolatedStorage(backing,'pittz-publisher-sdk:');
+  claimant.setItem('session','holder');publisher.setItem('session','operator');publisher.clear();
+  assert.equal(claimant.getItem('session'),'holder');assert.equal(data.get('sdk-dapp'),'mainnet');assert.equal(publisher.length,0);
+});

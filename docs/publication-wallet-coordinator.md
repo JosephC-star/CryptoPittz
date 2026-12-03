@@ -24,17 +24,15 @@ The gateway cost check must succeed within it. The adapter checks signed payload
 nonce and guardian signatures. Publication manifest/evidence checks remain the
 coordinator's responsibility, not the wallet adapter's.
 
-## Runtime boundary still to connect
+## Runtime boundary (subsequent wiring added)
 
 Node holds the local durable journal; xPortal SDK signing runs in the browser.
-They cannot directly import each other. The coordinator accepts an explicit
-adapter/transport but **no browser-to-Node transport, operator screen or server
-is installed by this change**. Production and preview claim pages are unchanged.
-A transport must preserve review handles in the browser, restrict the owner,
-origin and session, and make journal acknowledgement mandatory before signing.
-Do not expose signing control through an unauthenticated localhost endpoint.
+The subsequent local operator implementation connects them through an authenticated
+loopback server. See [Local Devnet publishing operator](publication-local-operator.md)
+for build/start instructions, session handling, recovery and current acceptance limits.
+The normal website and Netlify previews still exclude this local operator.
 
-Once that connection exists, the operator must explicitly initiate each reviewed
+The operator must explicitly initiate each reviewed
 step. No private key or automatic signer is introduced. This implementation does
 not assert eligibility/policy approval or authorize a Mainnet publication.
 

@@ -23,3 +23,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local Devnet operator build and runtime evidence
+dist-publisher/
+publisher-runtime/
