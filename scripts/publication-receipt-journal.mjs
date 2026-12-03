@@ -25,7 +25,8 @@ export function replayJournal(manifest, events) {
     if(e.sequence!==i || e.previous!==previous || e.manifestSha256!==plan.manifestSha256 || checksum!==digest(payload)) fail('Journal integrity or manifest mismatch.');
     if(e.kind==='prepare') {
       if(active || !Number.isInteger(e.step) || e.step<=completed || e.step>=plan.steps.length || e.callDigest!==digest(plan.steps[e.step].call)) fail('Unresolved attempt or invalid prepared step.');
-      active={step:e.step,txHash:null,receipt:null};
+      if(e.nonce!==undefined && (!Number.isSafeInteger(e.nonce)||e.nonce<0)) fail('Invalid prepared nonce.');
+      active={step:e.step,txHash:null,receipt:null,...(e.nonce!==undefined?{nonce:e.nonce}:{})};
     } else if(e.kind==='attach') {
       if(!active || active.txHash || !hash(e.txHash) || usedHashes.has(e.txHash)) fail('Invalid or reused transaction hash.');
       active.txHash=e.txHash;usedHashes.add(e.txHash);
@@ -33,6 +34,7 @@ export function replayJournal(manifest, events) {
       if(!active?.txHash || e.receipt.txHash!==active.txHash || !['pending','success','fail'].includes(e.receipt.status)) fail('Receipt does not belong to the active attempt.');
       const call=plan.steps[active.step].call, r=e.receipt;
       if(Object.keys(r).some(k=>!['txHash','status','sender','receiver','chainID','value','data','nonce'].includes(k))) fail('Only normalized public receipt fields may be stored.');
+      if(active.nonce!==undefined && r.nonce!==active.nonce) fail('Receipt nonce differs from the prepared attempt.');
       if(r.sender!==call.sender || r.receiver!==call.receiver || r.chainID!=='D' || r.value!=='0' || r.data!==call.data || !Number.isSafeInteger(r.nonce) || r.nonce<0) fail('Receipt transaction differs from the planned call.');
       if(active.receipt && active.receipt.status!=='pending' && digest(active.receipt)!==digest(r)) fail('Conflicting terminal receipt; investigate.');
       active.receipt=r;
@@ -52,7 +54,7 @@ export function journalEvent(manifest, events, action) {
     if(current.active) fail('Unresolved attempt blocks another preparation.');
     const step=progress(manifest,action.state,plan);
     if(step===plan.steps.length) fail('Publication is already complete.');
-    detail={kind:'prepare',step,callDigest:digest(plan.steps[step].call),stateDigest:digest(action.state)};
+    detail={kind:'prepare',step,callDigest:digest(plan.steps[step].call),stateDigest:digest(action.state),...(action.nonce!==undefined?{nonce:action.nonce}:{})};
   } else if(action.kind==='attach') detail={kind:'attach',txHash:action.txHash};
   else if(action.kind==='receipt') detail={kind:'receipt',receipt:action.receipt};
   else if(action.kind==='resolve') detail={kind:'resolve',observedProgress:progress(manifest,action.state,plan),stateDigest:digest(action.state)};
