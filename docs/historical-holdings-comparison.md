@@ -27,3 +27,9 @@ Keep the completed source ownership archive and window together with the new out
 Matching holdings at two endpoints cannot rule out a transfer away and back in the middle. Complete transfer history is still required. In addition, the saved ending holdings on shards 0 and 1 precede the common proposed cutoff by up to 20 seconds; their exact cutoff holdings have not been reconciled by this tool. Proposal timestamps have not been established as common finalized execution boundaries. Marketplace coverage remains limited to previously verified canonical contract custody scopes. This output must not become verified eligibility rows or authorized allocations.
 
 The current zero-row transfer index observations are useful supporting evidence, not independent finalized-chain completeness. The next replay stage must keep all candidates blocked until those remaining source requirements are satisfied. No fresh 48-hour timer, signatures, Mainnet writes or production deployment are performed.
+
+## Transfer-index route controls
+
+`check-pittz-transfer-index-routes.py saved-window NEW_CONTROLS` compares the global `token` filter with the dedicated collection transfer route, both across all time and within the buffered window. Each collection must have a positive all-time count, the two all-time counts must agree, and the two window counts must agree. Exact raw counts and URLs are retained through the existing collector. The observed controls agreed at 83,215 lifetime Original transfers and 11,084 lifetime Vice transfers, and zero in the selected window for each collection. This is a filter/route check within the same API, not an independent data provider or chain-completeness certificate.
+
+Resume tests reject changed retained bytes, unbacked derived successes and fabricated continuity flags. They also verify that already retained controls are reused rather than requested again.

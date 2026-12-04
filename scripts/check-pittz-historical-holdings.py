@@ -51,7 +51,9 @@ def run(output, ownership, recovery, boundary, resume=False, limit=None, request
     root=Path(output)
     if resume:
         report=json.loads((root/'holdings.json').read_text(),object_pairs_hook=m.base.unique_keys)
-        if report.get('bindings')!=bindings or report.get('publicationReady') is not False or report.get('eligibilityVerified') is not False:raise ValueError('Resume source/readiness mismatch')
+        if report.get('bindings')!=bindings or report.get('mode')!='historical-pittz-holdings-comparison' or any(report.get(k) is not False for k in ('publicationReady','eligibilityVerified','continuousOwnershipVerified')) or report.get('startMs')!=w['startMs'] or report.get('cutoffMs')!=w['cutoffMs']:raise ValueError('Resume source/readiness mismatch')
+        allowed={f'control-{s}' for s in range(3)} | {f'wallet-{i:04}' for i in range(len(owners))} | {f'nft-{i:04}-{r["identifier"]}' for i,o in enumerate(owners) for r in grouped[o]}
+        if (set(report['sources']) | set(report['results'])) - allowed:raise ValueError('Unexpected retained request key')
     else:
         root.mkdir(parents=True,exist_ok=False)
         report={'mode':'historical-pittz-holdings-comparison','bindings':bindings,'startMs':w['startMs'],'cutoffMs':w['cutoffMs'],
@@ -100,7 +102,9 @@ def run(output, ownership, recovery, boundary, resume=False, limit=None, request
         if key in report['results']:
             # Recompute from retained bytes rather than trusting saved derived success.
             data=retained(key,url)
-            if data:
+            if data is None:
+                report['results'][key]={'status':'unresolved','error':'No retained response bytes'}
+            else:
                 try:
                     if data[1]!=200:raise ValueError('Bulk HTTP error')
                     report['results'][key]={'status':'reviewed','rows':check_response(json.loads(data[0],object_pairs_hook=m.base.unique_keys),block,grouped[owner])}

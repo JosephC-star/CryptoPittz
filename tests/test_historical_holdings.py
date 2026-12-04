@@ -28,3 +28,39 @@ class HistoricalHoldingsTests(unittest.TestCase):
   self.assertEqual(m.check_response(self.response,self.block,[self.row],True)[0]['status'],'same-owner-observed')
   t['nonce']=2
   with self.assertRaises(ValueError):m.check_response(self.response,self.block,[self.row],True)
+
+class ResumeTests(unittest.TestCase):
+ def setup_sources(self, root):
+  import json,types
+  owners=['erd1knju80ynx2vst4uasev5t4wths8nppqj8vhzlmvcan9h5hvtvr6qpjljpt','erd1ffn92ph5qs7r22tss8pv3m56z8tlcg2rqa7sdc66rhnsq5c6j8gs6fr8an','erd1dej9vun846hsprqky9q3j6g5vky7vckdqkgsha3vxhka7xulhslqhjlfwa']
+  source=root/'source';(source/'inventory').mkdir(parents=True)
+  recovery=root/'recovery';recovery.mkdir();boundary=root/'window';boundary.mkdir()
+  (source/'capture.json').write_text('{}');(recovery/'recovery.json').write_text('{}');(boundary/'window.json').write_text('{}')
+  for j,c in enumerate(m.m.base.SPECS):
+   rows=[{'identifier':f'{c}-{i+1:02x}','collection':c,'nonce':i+1,'rank':10,'observedOwner':owner} for i,owner in enumerate(owners if j==0 else [])]
+   (source/f'inventory/{c}-observations.json').write_text(json.dumps(rows))
+  w={'startMs':1000,'cutoffMs':172801000,'sourceManifestSha256':m.digest(source/'capture.json'),'boundaries':{str(s):{'start':{'atOrBefore':{'nonce':10,'hash':'a'*64,'executionRootHash':'b'*64}}} for s in range(3)}}
+  return source,recovery,boundary,w,types.SimpleNamespace(review=lambda *a:{'matchedNFTs':6705,'unresolvedWallets':[]})
+ def test_resume_reuses_controls_and_rejects_unbacked_success(self):
+  import json,tempfile
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);source,recovery,boundary,w,reviewer=self.setup_sources(root);out=root/'output';calls=[]
+   def request(url):calls.append(url);return b'{"code":"internal_issue","error":"missing header nonce"}',500
+   with patch.object(m.m,'helper',return_value=reviewer),patch.object(m.window,'verify',return_value=w):
+    m.run(out,source,recovery,boundary,limit=0,request=request)
+    self.assertEqual(len(calls),3)
+    r=json.loads((out/'holdings.json').read_text());r['results']['wallet-0000']={'status':'reviewed','rows':[{'identifier':'fake','status':'same-owner-observed'}]};(out/'holdings.json').write_text(json.dumps(r))
+    result=m.run(out,source,recovery,boundary,resume=True,limit=0,request=lambda u:self.fail('Retained controls were fetched again'))
+    self.assertEqual(result['summary']['sameOwnerObserved'],0)
+    r=json.loads((out/'holdings.json').read_text());r['continuousOwnershipVerified']=True;(out/'holdings.json').write_text(json.dumps(r))
+    with self.assertRaises(ValueError):m.run(out,source,recovery,boundary,resume=True,limit=0,request=request)
+ def test_changed_retained_bytes_block_resume(self):
+  import json,tempfile
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);source,recovery,boundary,w,reviewer=self.setup_sources(root);out=root/'output'
+   with patch.object(m.m,'helper',return_value=reviewer),patch.object(m.window,'verify',return_value=w):
+    m.run(out,source,recovery,boundary,limit=0,request=lambda u:(b'{"error":"missing header nonce"}',500))
+    (out/'control-0.json').write_text('{"error":"different nonce error"}')
+    with self.assertRaises(ValueError):m.run(out,source,recovery,boundary,resume=True,limit=0,request=lambda u:self.fail('Changed evidence refetched'))
