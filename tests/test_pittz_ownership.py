@@ -8,7 +8,7 @@ OWNER='erd1xnw82n5cdpzt3lu9yvu9urhvwfrhkcna9hhl5fc4pap4elc5hkcs85uavh'
 
 class OwnershipTests(unittest.TestCase):
     def setUp(self):
-        self.block={'nonce':10,'hash':'a'*64,'stateRootHash':'b'*64}
+        self.block={'nonce':10,'hash':'a'*64,'stateRootHash':'b'*64,'executionRootHash':'b'*64}
         self.row={'identifier':'PITTZVICE-c3ec94-02f3','collection':'PITTZVICE-c3ec94','nonce':755,'rank':10,'observedOwner':OWNER}
         self.response={'code':'successful','data':{'blockInfo':{'nonce':10,'hash':'a'*64,'rootHash':'b'*64},'esdts':{self.row['identifier']:{'tokenIdentifier':self.row['identifier'],'nonce':755,'balance':'1','attributes':'dGFnczpSYW5rLTEw'}}}}
     def test_positive_bulk_match_remains_unverified(self):
@@ -26,10 +26,24 @@ class OwnershipTests(unittest.TestCase):
             with self.assertRaises(ValueError):m.verify_wallet(r,self.block,[self.row])
         self.response['data']['esdts']={}
         with self.assertRaises(ValueError):m.verify_wallet(self.response,self.block,[self.row])
+    def test_targeted_fallback_requires_same_identity_and_execution_root(self):
+        r=copy.deepcopy(self.response)
+        token=r['data'].pop('esdts')[self.row['identifier']]
+        token['tokenIdentifier']=self.row['collection'];r['data']['tokenData']=token
+        self.assertEqual(m.verify_nft(r,self.block,self.row)['nonce'],755)
+        r['data']['blockInfo']['rootHash']='wrong'
+        with self.assertRaises(ValueError):m.verify_nft(r,self.block,self.row)
     def test_shard_and_checksum(self):
         self.assertEqual(m.shard_for(OWNER),1)
         for address in (OWNER[:-1]+'q',OWNER.upper(),'erd1invalid'):
             with self.assertRaises(ValueError):m.shard_for(address)
+    def test_execution_root_requires_hash_nonce_and_chain_link(self):
+        block={'nonce':10,'shard':1,'hash':'a'*64}
+        following={'chainID':'1','shard':1,'nonce':11,'prevBlockHash':'a'*64,'executionResults':[{'headerHash':'a'*64,'headerNonce':10,'rootHash':'c'*64}]}
+        self.assertEqual(m.execution_root(block,following),'c'*64)
+        for key,value in (('prevBlockHash','wrong'),('nonce',12),('chainID','D')):
+            bad=copy.deepcopy(following);bad[key]=value
+            with self.assertRaises(ValueError):m.execution_root(block,bad)
     def test_failed_query_is_unresolved(self):
         with self.assertRaises(ValueError):m.verify_wallet({'code':'internal_issue'},self.block,[self.row])
 
@@ -41,19 +55,22 @@ class WholeCaptureTests(unittest.TestCase):
         from urllib.parse import urlparse
         owners=['erd1knju80ynx2vst4uasev5t4wths8nppqj8vhzlmvcan9h5hvtvr6qpjljpt','erd1ffn92ph5qs7r22tss8pv3m56z8tlcg2rqa7sdc66rhnsq5c6j8gs6fr8an','erd1dej9vun846hsprqky9q3j6g5vky7vckdqkgsha3vxhka7xulhslqhjlfwa']
         for shard,owner in enumerate(owners):self.assertEqual(m.shard_for(owner),shard)
-        blocks={i:{'nonce':80,'shard':i,'chainID':'1','hash':str(i+1)*64,'stateRootHash':'b'*64} for i in range(3)}
+        blocks={i:{'nonce':80,'shard':i,'chainID':'1','hash':str(i+1)*64,'stateRootHash':'b'*64,'executionRootHash':'b'*64} for i in range(3)}
         def request(url):
             path=urlparse(url).path
             if path.endswith('/config'):v={'data':{'config':{'erd_chain_id':'1','erd_num_shards_without_meta':3}}}
             elif '/status/' in path:v={'data':{'status':{'erd_nonce':100,'erd_highest_final_nonce':100}}}
-            else:v={'data':{'block':blocks[int(path.split('/')[2])]}}
+            else:
+                shard=int(path.split('/')[2]);n=int(path.rsplit('/',1)[1])
+                block=blocks[shard] if n==80 else {'nonce':81,'shard':shard,'chainID':'1','prevBlockHash':blocks[shard]['hash'],'executionResults':[{'headerHash':blocks[shard]['hash'],'headerNonce':80,'rootHash':'b'*64}]}
+                v={'data':{'block':block}}
             return json.dumps(v).encode(),{},200
         by_owner={o:[] for o in owners}
         capture=m.OwnershipCollector(directory,request=request)
         def inventory(collection,expected):
             rows=[]
             for n in range(1,expected+1):
-                row={'identifier':f'{collection}-{n:04x}','collection':collection,'nonce':n,'rank':10,'observedOwner':owners[n%3]}
+                row={'identifier':f'{collection}-{n:04x}','collection':collection,'nonce':n,'rank':10,'observedOwner':(owners[0] if n==1 and collection==next(iter(m.base.SPECS)) else owners[1+n%2]) if defect=='missing' else owners[n%3]}
                 rows.append(row);by_owner[row['observedOwner']].append(row)
             p=capture.root/'inventory';p.mkdir(exist_ok=True)
             (p/f'{collection}-observations.json').write_text(json.dumps(rows))
@@ -77,6 +94,32 @@ class WholeCaptureTests(unittest.TestCase):
             self.assertEqual(r['matchedNFTs'],6705)
             self.assertEqual(r['status'],'ownership-captured-with-coverage-gaps')
             self.assertFalse(r['eligibilityVerified']);self.assertFalse(r['publicationReady'])
+    def test_retained_capture_can_be_reviewed_without_refetching(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'capture';self.run_capture(root)
+            reviewer=m.helper('review-pittz-ownership-capture.py')
+            result=reviewer.review(root)
+            self.assertEqual(result['matchedNFTs'],6705)
+            self.assertEqual(result['status'],'ownership-reconciled-with-coverage-gaps')
+            self.assertFalse(result['continuous48HourOwnershipVerified'])
+            self.assertEqual(result['listingStatus'],'unknown')
+    def test_targeted_recovery_reconciles_without_erasing_bulk_error(self):
+        import tempfile,json
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'capture';self.run_capture(root,'missing')
+            recovery=m.helper('recover-pittz-ownership-reads.py')
+            def request(url):
+                value={'code':'successful','data':{'blockInfo':{'nonce':80,'hash':'1'*64,'rootHash':'b'*64},'tokenData':{'tokenIdentifier':'PITTZ-1a4c2d','nonce':1,'balance':'1','attributes':'dGFnczpSYW5rLTEw'}}}
+                return json.dumps(value).encode(),200
+            target=Path(d)/'recovery';result=recovery.recover(root,target,request)
+            self.assertEqual(result['matchedNFTs'],1)
+            review=recovery.reviewer.review(root,target)
+            self.assertEqual(review['matchedNFTs'],6705)
+            self.assertEqual(len(review['originalBulkUnresolvedWallets']),1)
+            self.assertFalse(review['eligibilityVerified'])
+            (target/'nft-0000.json').write_text('{}')
+            with self.assertRaises(ValueError):recovery.reviewer.review(root,target)
     def test_missing_nft_blocks_whole_capture(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

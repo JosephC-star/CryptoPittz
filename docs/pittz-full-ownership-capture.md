@@ -12,13 +12,29 @@ python -m unittest discover -s tests -p 'test_*.py'
 
 The collector enumerates all 5,310 Original and 1,395 Vice identities with embedded ranks, count checks and empty tail pages. It validates Bech32 checksums and groups candidate addresses by their three-shard mapping. The shard algorithm follows MultiversX's `multiShardCoordinator.ComputeIdFromBytes` for three shards (https://github.com/multiversx/mx-chain-go/blob/master/sharding/multiShardCoordinator.go). Metachain accounts and empty addresses are unsupported and block capture.
 
-After enumeration, it captures a recent block per shard, selected 20 nonces below the lower of the node and highest-final nonces. This is a sampling convention, not a proof of finality or a resolved cutoff execution boundary. It checks Mainnet/three-shard configuration and the returned block's shard, nonce, hash and root. Three separate invalid-block controls check that bulk wallet state queries reject nonexistent nonces.
+After enumeration, it captures a recent block per shard, selected 20 nonces below the lower of the node and highest-final nonces. This is a sampling convention, not a proof of finality or a resolved cutoff execution boundary. It checks Mainnet/three-shard configuration and the returned block's shard, nonce and hash. It then requires the linked next shard block to record an execution result for that exact hash and nonce, and validates wallet state against that execution root. If execution is not recorded in that next block, capture stays incomplete; a later-block search is not silently assumed. Three separate invalid-block controls check that bulk wallet state queries reject nonexistent nonces.
 
-At most four workers read candidate wallets' `/address/{wallet}/esdt?blockNonce=...` maps. Every expected NFT must have unit balance, matching token identity/nonce, and matching embedded rank at the pinned block/root. Failed requests, moved NFTs, missing balances or mismatched metadata leave that wallet unresolved and the overall capture incomplete. There are no automatic retries or missing-as-zero inferences.
+At most four workers read candidate wallets' `/address/{wallet}/esdt?blockNonce=...` maps. Every expected NFT must have unit balance, matching token identity/nonce, and matching embedded rank at the pinned block/root. Failed requests, moved NFTs, missing balances or mismatched metadata leave that wallet unresolved and the overall capture incomplete. There are no automatic retries or missing-as-zero inferences. An explicit targeted recovery command retains failed bulk reads and queries only unresolved NFTs at the same pinned blocks in a separate directory.
 
 Only when every candidate row matches does the result become `ownership-captured-with-coverage-gaps`. Each retained observation still says `evidence: ownership-observation-only` and `listingStatus: unknown`. Contract-held addresses are identified separately. Partial observations remain diagnostic and must not feed the eligibility reviewer as verified data. Current enumeration can miss the old owner after an intervening transfer; a candidate mismatch blocks rather than guessing.
 
 All exact responses, HTTP statuses, URLs, timestamps, checksums and derived observations are retained. The manifest begins incomplete and checkpoints progress. `--verify` checks bytes and file-list integrity, including partial captures; it does not authenticate the provider or certify source completeness. A fresh directory is required for each run. Network reads time out and responses over 10 MB are rejected; exceptionally large wallets may need a separate targeted-NFT fallback. No such fallback is silently assumed.
+
+## Execution-root reconciliation and targeted recovery
+
+The first full live capture exposed a case the earlier single-NFT sample did not exercise: the gateway wallet response identified the requested block but its post-execution root differed from the requested header's earlier root. The linked next block recorded the requested hash/nonce's execution result and matched the wallet root. This is consistent with [Supernova's separation of proposal and execution](https://docs.multiversx.com/sdk-and-tools/notifier/#supernova-events-pushed-based-on-execution-results). Equal roots in the initial empty-block sample were insufficient to exercise this distinction.
+
+The collector now requires the linked execution-result proof. The first run's original root-mismatch diagnostics are preserved; retained responses can be revalidated offline with those proofs. No check is weakened to accept arbitrary roots.
+
+```sh
+python scripts/review-pittz-ownership-capture.py CAPTURE_DIRECTORY
+python scripts/recover-pittz-ownership-reads.py CAPTURE_DIRECTORY FRESH_RECOVERY_DIRECTORY
+python scripts/review-pittz-ownership-capture.py CAPTURE_DIRECTORY --recovery FRESH_RECOVERY_DIRECTORY
+```
+
+The offline reviewer checks source byte integrity, identities, rank, execution-root linkage, and the three invalid-selector controls. The explicit recovery is bound to the original capture manifest hash and validates exact request URLs, unit balances and ranks. A separate review can reconcile successful targeted reads while preserving original bulk errors. Altered recovery bytes, duplicate identities, wrong source captures or missing NFT responses block reconciliation. Some wallets reject bulk trie enumeration or hit concurrent-operation limits; these failures must not be interpreted as empty wallets.
+
+Neither successful ownership review nor recovery establishes 48-hour continuity or listing absence. Both keep eligibility and publication false. The capture and review reports can have different statuses: the original capture keeps its original incomplete diagnostics, while the later review records which issues were actually reconciled.
 
 ## Current marketplace observations
 

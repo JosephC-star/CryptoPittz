@@ -57,12 +57,22 @@ def shard_for(address):
     return candidate if candidate < 3 else raw[-1] & 1
 
 
+def execution_root(block, following):
+    if following.get('chainID') != '1' or following.get('shard') != block.get('shard') or following.get('nonce') != block.get('nonce') + 1 or following.get('prevBlockHash') != block.get('hash'):
+        raise ValueError('Execution confirmation is not the linked next shard block')
+    records = [*following.get('executionResults', []), following.get('lastExecutionResult', {})]
+    roots = {r.get('rootHash') for r in records if r.get('headerHash') == block.get('hash') and type(r.get('headerNonce')) is int and r['headerNonce'] == block.get('nonce')}
+    if len(roots) != 1 or not base.HASH.fullmatch(next(iter(roots), '') or ''):
+        raise ValueError('Requested block execution root not uniquely confirmed')
+    return roots.pop()
+
+
 def verify_wallet(response, block, rows):
     if response.get('code') != 'successful':
         raise ValueError('Wallet state query failed')
     data = response.get('data') or {}
     info = data.get('blockInfo') or {}
-    if type(info.get('nonce')) is not int or info['nonce'] != block['nonce'] or info.get('hash') != block['hash'] or info.get('rootHash') != block['stateRootHash']:
+    if not base.HASH.fullmatch(block.get('executionRootHash', '')) or type(info.get('nonce')) is not int or info['nonce'] != block['nonce'] or info.get('hash') != block['hash'] or info.get('rootHash') != block['executionRootHash']:
         raise ValueError('Wallet state block/root mismatch')
     tokens = data.get('esdts')
     if not isinstance(tokens, dict):
@@ -79,6 +89,16 @@ def verify_wallet(response, block, rows):
                         'contractHeld': address_bytes(row['observedOwner'])[:8] == bytes(8),
                         'listingStatus': 'unknown', 'evidence': 'ownership-observation-only'})
     return matched
+
+
+def verify_nft(response, block, row):
+    data = response.get('data') or {}
+    token = data.get('tokenData') or {}
+    if token.get('tokenIdentifier') != row['collection'] or token.get('nonce') != row['nonce']:
+        raise ValueError('Targeted NFT identity mismatch')
+    normalized = {**response, 'data': {'blockInfo': data.get('blockInfo'),
+                  'esdts': {row['identifier']: {**token, 'tokenIdentifier': row['identifier']}}}}
+    return verify_wallet(normalized, block, [row])[0]
 
 
 class OwnershipCollector(base.Collector):
@@ -131,6 +151,8 @@ class OwnershipCollector(base.Collector):
                 block = self.get(f'network/shard-{shard}-block.json', base.GATEWAY + f'/block/{shard}/by-nonce/{nonce}')['data']['block']
                 if block.get('nonce') != nonce or block.get('shard') != shard or block.get('chainID') != '1' or not base.HASH.fullmatch(block.get('hash', '')) or not base.HASH.fullmatch(block.get('stateRootHash', '')):
                     raise ValueError('Shard block identity mismatch')
+                following = self.get(f'network/shard-{shard}-execution-confirmation.json', base.GATEWAY + f'/block/{shard}/by-nonce/{nonce + 1}')['data']['block']
+                block['executionRootHash'] = execution_root(block, following)
                 self.report['blocks'][str(shard)] = block
                 self.save_manifest()
             self.report['expectedWallets'] = len(grouped)
