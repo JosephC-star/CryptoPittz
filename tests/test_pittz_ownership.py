@@ -1,0 +1,93 @@
+import copy
+import importlib.util
+import unittest
+from pathlib import Path
+s=importlib.util.spec_from_file_location('ownership',Path(__file__).parents[1]/'scripts/collect-pittz-ownership.py')
+m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+OWNER='erd1xnw82n5cdpzt3lu9yvu9urhvwfrhkcna9hhl5fc4pap4elc5hkcs85uavh'
+
+class OwnershipTests(unittest.TestCase):
+    def setUp(self):
+        self.block={'nonce':10,'hash':'a'*64,'stateRootHash':'b'*64}
+        self.row={'identifier':'PITTZVICE-c3ec94-02f3','collection':'PITTZVICE-c3ec94','nonce':755,'rank':10,'observedOwner':OWNER}
+        self.response={'code':'successful','data':{'blockInfo':{'nonce':10,'hash':'a'*64,'rootHash':'b'*64},'esdts':{self.row['identifier']:{'tokenIdentifier':self.row['identifier'],'nonce':755,'balance':'1','attributes':'dGFnczpSYW5rLTEw'}}}}
+    def test_positive_bulk_match_remains_unverified(self):
+        r=m.verify_wallet(self.response,self.block,[self.row])[0]
+        self.assertEqual(r['evidence'],'ownership-observation-only')
+        self.assertEqual(r['listingStatus'],'unknown')
+        self.assertFalse(r['contractHeld'])
+    def test_matching_hash_nonce_and_root_required(self):
+        for key in ('nonce','hash','rootHash'):
+            r=copy.deepcopy(self.response);r['data']['blockInfo'][key]='wrong'
+            with self.assertRaises(ValueError):m.verify_wallet(r,self.block,[self.row])
+    def test_no_missing_balance_or_rank_inference(self):
+        for key,value in (('balance','0'),('balance',1),('nonce',756),('tokenIdentifier','wrong'),('attributes','dGFnczpSYW5rLTEx')):
+            r=copy.deepcopy(self.response);r['data']['esdts'][self.row['identifier']][key]=value
+            with self.assertRaises(ValueError):m.verify_wallet(r,self.block,[self.row])
+        self.response['data']['esdts']={}
+        with self.assertRaises(ValueError):m.verify_wallet(self.response,self.block,[self.row])
+    def test_shard_and_checksum(self):
+        self.assertEqual(m.shard_for(OWNER),1)
+        for address in (OWNER[:-1]+'q',OWNER.upper(),'erd1invalid'):
+            with self.assertRaises(ValueError):m.shard_for(address)
+    def test_failed_query_is_unresolved(self):
+        with self.assertRaises(ValueError):m.verify_wallet({'code':'internal_issue'},self.block,[self.row])
+
+if __name__=='__main__':unittest.main()
+
+class WholeCaptureTests(unittest.TestCase):
+    def run_capture(self, directory, defect=None):
+        import json
+        from urllib.parse import urlparse
+        owners=['erd1knju80ynx2vst4uasev5t4wths8nppqj8vhzlmvcan9h5hvtvr6qpjljpt','erd1ffn92ph5qs7r22tss8pv3m56z8tlcg2rqa7sdc66rhnsq5c6j8gs6fr8an','erd1dej9vun846hsprqky9q3j6g5vky7vckdqkgsha3vxhka7xulhslqhjlfwa']
+        for shard,owner in enumerate(owners):self.assertEqual(m.shard_for(owner),shard)
+        blocks={i:{'nonce':80,'shard':i,'chainID':'1','hash':str(i+1)*64,'stateRootHash':'b'*64} for i in range(3)}
+        def request(url):
+            path=urlparse(url).path
+            if path.endswith('/config'):v={'data':{'config':{'erd_chain_id':'1','erd_num_shards_without_meta':3}}}
+            elif '/status/' in path:v={'data':{'status':{'erd_nonce':100,'erd_highest_final_nonce':100}}}
+            else:v={'data':{'block':blocks[int(path.split('/')[2])]}}
+            return json.dumps(v).encode(),{},200
+        by_owner={o:[] for o in owners}
+        capture=m.OwnershipCollector(directory,request=request)
+        def inventory(collection,expected):
+            rows=[]
+            for n in range(1,expected+1):
+                row={'identifier':f'{collection}-{n:04x}','collection':collection,'nonce':n,'rank':10,'observedOwner':owners[n%3]}
+                rows.append(row);by_owner[row['observedOwner']].append(row)
+            p=capture.root/'inventory';p.mkdir(exist_ok=True)
+            (p/f'{collection}-observations.json').write_text(json.dumps(rows))
+            return {'observed':expected}
+        capture.inventory=inventory
+        def wallet_request(url):
+            if url.endswith('999999999999'):
+                return json.dumps({'code':'successful'} if defect=='control' else {'code':'internal_issue','error':'missing header nonce'}).encode(),500
+            owner=urlparse(url).path.split('/')[2];shard=m.shard_for(owner);b=blocks[shard]
+            rows=by_owner[owner][1:] if defect=='missing' and shard==0 else by_owner[owner]
+            tokens={r['identifier']:{'tokenIdentifier':r['identifier'],'nonce':r['nonce'],'balance':'1','attributes':'dGFnczpSYW5rLTEw'} for r in rows}
+            v={'code':'successful','data':{'blockInfo':{'nonce':80,'hash':b['hash'],'rootHash':b['stateRootHash']},'esdts':tokens}}
+            return json.dumps(v).encode(),200
+        capture.wallet_request=wallet_request
+        return capture.collect_ownership(workers=2)
+    def test_full_inventory_never_certifies_listing_or_48h(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            r=self.run_capture(Path(d)/'capture')
+            self.assertEqual(m.base.verify_capture(Path(d)/'capture', expected_mode='pittz-block-pinned-ownership-capture')['captureStatus'], 'ownership-captured-with-coverage-gaps')
+            self.assertEqual(r['matchedNFTs'],6705)
+            self.assertEqual(r['status'],'ownership-captured-with-coverage-gaps')
+            self.assertFalse(r['eligibilityVerified']);self.assertFalse(r['publicationReady'])
+    def test_missing_nft_blocks_whole_capture(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            r=self.run_capture(Path(d)/'capture','missing')
+            self.assertEqual(r['status'],'capture-incomplete')
+            self.assertLess(r['matchedNFTs'],6705)
+            self.assertTrue(any(w.get('error') for w in r['walletResults']))
+    def test_ignored_block_control_blocks_before_wallet_reads(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            r=self.run_capture(Path(d)/'capture','control')
+            self.assertEqual(r['status'],'capture-incomplete')
+            self.assertEqual(r['walletResults'],[])
+            self.assertTrue(r['errors'])

@@ -218,10 +218,10 @@ class Collector:
         return self.report
 
 
-def verify_capture(directory):
+def verify_capture(directory, expected_mode="read-only-pittz-evidence-capture"):
     root = Path(directory).resolve()
     report = json.loads((root / "capture.json").read_text(), object_pairs_hook=unique_keys)
-    if report.get("mode") != "read-only-pittz-evidence-capture" or report.get("publicationReady") is not False or report.get("eligibilityVerified") is not False or report.get("replayEvidenceGenerated") is not False:
+    if report.get("mode") != expected_mode or report.get("publicationReady") is not False or report.get("eligibilityVerified") is not False or report.get("replayEvidenceGenerated") is not False:
         raise ValueError("Unexpected capture manifest")
     if not report.get("files") or not report.get("sources") or not report.get("coverageGaps"):
         raise ValueError("Capture manifest has no retained evidence or coverage gaps")

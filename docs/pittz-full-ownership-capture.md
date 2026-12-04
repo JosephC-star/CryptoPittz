@@ -1,0 +1,41 @@
+# Both-collection ownership and current-listing capture
+
+These read-only tools extend the recent single-NFT experiment. They do not sign, allocate, publish or settle rewards, and do not alter the live website or contract.
+
+## Ownership capture
+
+```sh
+python scripts/collect-pittz-ownership.py /absolute/path/fresh-ownership --workers 4
+python scripts/collect-pittz-ownership.py /absolute/path/fresh-ownership --verify
+python -m unittest discover -s tests -p 'test_*.py'
+```
+
+The collector enumerates all 5,310 Original and 1,395 Vice identities with embedded ranks, count checks and empty tail pages. It validates Bech32 checksums and groups candidate addresses by their three-shard mapping. The shard algorithm follows MultiversX's `multiShardCoordinator.ComputeIdFromBytes` for three shards (https://github.com/multiversx/mx-chain-go/blob/master/sharding/multiShardCoordinator.go). Metachain accounts and empty addresses are unsupported and block capture.
+
+After enumeration, it captures a recent block per shard, selected 20 nonces below the lower of the node and highest-final nonces. This is a sampling convention, not a proof of finality or a resolved cutoff execution boundary. It checks Mainnet/three-shard configuration and the returned block's shard, nonce, hash and root. Three separate invalid-block controls check that bulk wallet state queries reject nonexistent nonces.
+
+At most four workers read candidate wallets' `/address/{wallet}/esdt?blockNonce=...` maps. Every expected NFT must have unit balance, matching token identity/nonce, and matching embedded rank at the pinned block/root. Failed requests, moved NFTs, missing balances or mismatched metadata leave that wallet unresolved and the overall capture incomplete. There are no automatic retries or missing-as-zero inferences.
+
+Only when every candidate row matches does the result become `ownership-captured-with-coverage-gaps`. Each retained observation still says `evidence: ownership-observation-only` and `listingStatus: unknown`. Contract-held addresses are identified separately. Partial observations remain diagnostic and must not feed the eligibility reviewer as verified data. Current enumeration can miss the old owner after an intervening transfer; a candidate mismatch blocks rather than guessing.
+
+All exact responses, HTTP statuses, URLs, timestamps, checksums and derived observations are retained. The manifest begins incomplete and checkpoints progress. `--verify` checks bytes and file-list integrity, including partial captures; it does not authenticate the provider or certify source completeness. A fresh directory is required for each run. Network reads time out and responses over 10 MB are rejected; exceptionally large wallets may need a separate targeted-NFT fallback. No such fallback is silently assumed.
+
+## Current marketplace observations
+
+```sh
+python scripts/collect-pittz-listings.py /absolute/path/fresh-listings
+```
+
+The marketplace reader saves raw responses including error bodies. OOX is queried via the SDK's documented `api.oox.art/v1/listings` path. XOXNO uses the same NFT query filter pattern as the existing site integration. A current terminal XOXNO page must explicitly say no more results and match its indexed count; any continuation requirement remains unresolved until a validated cursor reader is added. Duplicate/non-matching identities and nonces are rejected. OOX pages require consistent counts and an empty terminal page.
+
+The live check returned OOX HTTP 403. XOXNO returned 79 Original and 21 Vice listing records on complete current terminal pages. These are current index observations, not historical state or proof that all listed NFTs across all venues are covered. Failed access and missing sale records never mean unlisted. Initial XOXNO probing showed skip pagination is rejected in favor of continuation tokens; the failed attempt is retained separately.
+
+## Remaining eligibility gates
+
+- Resolve exact start/cutoff execution boundaries and finalized ordering per shard.
+- Establish supported marketplace contract-state and listing/event coverage, including OOX access or a validated on-chain replacement.
+- Reconcile starting and ending ownership plus all intervening movements for the full 48 hours.
+- Compare to an independent reference inventory and establish historical metadata assumptions.
+- Only then produce verified eligibility input and a reviewed weekly allocation.
+
+No new timed 48-hour rehearsal or recurring collector service is started by these commands. Running one ownership capture does not make it a valid complete rehearsal anchor. November archive access remains unresolved. Existing claim/settlement tests remain usable.
