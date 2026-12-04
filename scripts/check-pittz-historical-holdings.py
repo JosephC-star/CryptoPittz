@@ -54,6 +54,9 @@ def run(output, ownership, recovery, boundary, resume=False, limit=None, request
         if report.get('bindings')!=bindings or report.get('mode')!='historical-pittz-holdings-comparison' or any(report.get(k) is not False for k in ('publicationReady','eligibilityVerified','continuousOwnershipVerified')) or report.get('startMs')!=w['startMs'] or report.get('cutoffMs')!=w['cutoffMs']:raise ValueError('Resume source/readiness mismatch')
         allowed={f'control-{s}' for s in range(3)} | {f'wallet-{i:04}' for i in range(len(owners))} | {f'nft-{i:04}-{r["identifier"]}' for i,o in enumerate(owners) for r in grouped[o]}
         if (set(report['sources']) | set(report['results'])) - allowed:raise ValueError('Unexpected retained request key')
+        # Only bulk outcomes survive long enough to be recomputed below. Point
+        # outcomes are regenerated from retained bytes for failed bulk wallets.
+        report['results']={k:v for k,v in report['results'].items() if k.startswith('wallet-')}
     else:
         root.mkdir(parents=True,exist_ok=False)
         report={'mode':'historical-pittz-holdings-comparison','bindings':bindings,'startMs':w['startMs'],'cutoffMs':w['cutoffMs'],

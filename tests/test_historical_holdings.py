@@ -50,7 +50,7 @@ class ResumeTests(unittest.TestCase):
    with patch.object(m.m,'helper',return_value=reviewer),patch.object(m.window,'verify',return_value=w):
     m.run(out,source,recovery,boundary,limit=0,request=request)
     self.assertEqual(len(calls),3)
-    r=json.loads((out/'holdings.json').read_text());r['results']['wallet-0000']={'status':'reviewed','rows':[{'identifier':'fake','status':'same-owner-observed'}]};(out/'holdings.json').write_text(json.dumps(r))
+    r=json.loads((out/'holdings.json').read_text());r['results']['wallet-0000']={'status':'reviewed','rows':[{'identifier':'fake','status':'same-owner-observed'}]};r['results']['control-0']={'rows':[{'identifier':'fake-control','status':'same-owner-observed'}]};(out/'holdings.json').write_text(json.dumps(r))
     result=m.run(out,source,recovery,boundary,resume=True,limit=0,request=lambda u:self.fail('Retained controls were fetched again'))
     self.assertEqual(result['summary']['sameOwnerObserved'],0)
     r=json.loads((out/'holdings.json').read_text());r['continuousOwnershipVerified']=True;(out/'holdings.json').write_text(json.dumps(r))
