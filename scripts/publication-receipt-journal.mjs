@@ -41,6 +41,8 @@ export function replayJournal(manifest, events) {
     } else if(e.kind==='resolve') {
       if(!active || active.receipt?.status!=='success' || !hash(e.stateDigest) || !Number.isInteger(e.observedProgress) || e.observedProgress<=active.step || e.observedProgress>plan.steps.length) fail('Successful receipt and advanced contract state required.');
       completed=e.observedProgress-1;active=null;
+    } else if(e.kind==='retry-same-nonce') {
+      if(!active || active.txHash || !Number.isSafeInteger(active.nonce) || e.preparedNonce!==active.nonce || e.observedOwnerNonce!==active.nonce || e.observedProgress!==active.step || !hash(e.stateDigest)) fail('Exact same nonce and unchanged publishing step required.');
     } else fail('Unknown journal event.');
     previous=checksum;
   }
@@ -58,6 +60,7 @@ export function journalEvent(manifest, events, action) {
   } else if(action.kind==='attach') detail={kind:'attach',txHash:action.txHash};
   else if(action.kind==='receipt') detail={kind:'receipt',receipt:action.receipt};
   else if(action.kind==='resolve') detail={kind:'resolve',observedProgress:progress(manifest,action.state,plan),stateDigest:digest(action.state)};
+  else if(action.kind==='retry-same-nonce') detail={kind:'retry-same-nonce',preparedNonce:action.preparedNonce,observedOwnerNonce:action.observedOwnerNonce,observedProgress:progress(manifest,action.state,plan),stateDigest:digest(action.state)};
   else fail('Unknown action.');
   const payload={sequence:events.length,previous:current.previous,manifestSha256:current.manifestSha256,...detail};
   const e={...payload,checksum:digest(payload)};

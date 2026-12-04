@@ -7,11 +7,12 @@ import {pathToFileURL} from 'node:url';
 import {buildReservePublicationPlan} from './build-reserve-publication-plan.mjs';
 import {checkPublication,reconcilePublication} from './check-reserve-publication.mjs';
 import {appendJournal,readJournal,replayJournal} from './publication-receipt-journal.mjs';
+import {checkSameNonceRetry} from './check-publication-retry.mjs';
 import {reconcileSubmittedStep} from './submit-reserve-publication.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validHash=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h);
 export function createPublicationBridge({manifest,journalPath,expectedCodeHash,assets,
-  token=randomBytes(32).toString('hex'),check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
+  token=randomBytes(32).toString('hex'),readNonce,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
   buildReservePublicationPlan(manifest,{distributionNow:0});
   if(!/^[a-f0-9]{64}$/.test(token))throw Error('A 32-byte session token is required.');
   let origin,locked=false,review=null;
@@ -19,6 +20,11 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
   const stateChoice=async()=>reconcilePublication(manifest,(await check()).state);
   const api=async(path,body)=>{
     if(path==='/api/status')return {owner:manifest.owner,contract:manifest.contract,cycle:manifest.cycle,budgetAtomic:manifest.budgetAtomic,history:await history()};
+    if(path==='/api/retry-review'){
+      const retry=await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})});
+      review={ticket:randomBytes(32).toString('hex'),call:retry.call,nonce:retry.nonce,retry:true,created:Date.now(),prepared:false,sendGranted:false};
+      return {ticket:review.ticket,call:review.call,expectedNonce:retry.nonce,retry:true};
+    }
     if(path==='/api/review'){
       if((await history()).active)throw Error('An unresolved attempt blocks another review.');
       const choice=await stateChoice();if(!choice.nextCall)throw Error('No publishing step available: '+choice.status);
@@ -30,11 +36,18 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
       if(h.active.txHash){if(h.active.txHash!==body.txHash)throw Error('A different hash is already recorded.');return h;}
       return appendJournal(journalPath,manifest,{kind:'attach',txHash:body.txHash});
     }
+    if(path==='/api/reconcile' && !(await history()).active)return {...await history(),notice:'Nothing pending; completed steps remain recorded.'};
     if(path==='/api/reconcile')return reconcileSubmittedStep({manifest,journalPath,expectedCodeHash,check,...(readReceipt?{readReceipt}:{})});
     if(!review||body.ticket!==review.ticket||Date.now()-review.created>180000)throw Error('Review is missing or expired.');
     if(path==='/api/prepare'){
-      if(review.prepared||(await history()).active)throw Error('An attempt is already recorded.');
+      if(review.prepared||(!review.retry&&(await history()).active))throw Error('An attempt is already recorded.');
       if(!Number.isSafeInteger(body.nonce)||body.nonce<0)throw Error('Invalid reviewed nonce.');
+      if(review.retry){
+        if(body.nonce!==review.nonce)throw Error('Retry must retain the exact prepared nonce.');
+        const retry=await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})});
+        const saved=await appendJournal(journalPath,manifest,{kind:'retry-same-nonce',preparedNonce:body.nonce,observedOwnerNonce:retry.nonce,state:retry.state});
+        review.prepared=true;return {recorded:true,history:saved};
+      }
       const report=await check(),choice=reconcilePublication(manifest,report.state);
       if(!same(choice.nextCall,review.call))throw Error('Publishing state changed during review.');
       const saved=await appendJournal(journalPath,manifest,{kind:'prepare',state:report.state,nonce:body.nonce});
@@ -43,6 +56,7 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
     if(path==='/api/before-send'){
       const h=await history();
       if(!review.prepared||review.sendGranted||!h.active||h.active.txHash||h.active.nonce!==review.nonce)throw Error('This attempt cannot be sent again.');
+      if(review.retry)await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})});
       if(!same((await stateChoice()).nextCall,review.call))throw Error('Publishing state changed while signing.');
       review.sendGranted=true;return {sendOnce:true};
     }

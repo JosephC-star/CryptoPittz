@@ -55,7 +55,7 @@ browser storage to retry. A submitted hash can be recovered from wallet history
 using **Record recovered hash**, then reconciled. A captured hash is retained in
 local storage if its journal acknowledgement is lost. Restart/reload cannot erase
 a recorded attempt from disk. An attempt with no known submitted hash deliberately
-requires operator investigation; there is no automatic abandon/reset command.
+requires operator investigation. See [Canceled signing retry](publication-canceled-signing-retry.md) for an explicit exact-call, same-nonce review; there is no automatic abandon/reset.
 
 ## Boundary and verification
 

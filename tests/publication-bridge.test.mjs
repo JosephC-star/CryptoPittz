@@ -14,7 +14,7 @@ const created={...fresh,budget:m.budgetAtomic,manifest:p.manifestSha256,opens:St
 async function fixture(run){
   const dir=await mkdtemp(join(tmpdir(),'pittz-http-')),journalPath=join(dir,'journal.jsonl');
   let state=fresh,sends=0,signs=0;
-  const bridge=createPublicationBridge({manifest:m,journalPath,token:'11'.repeat(32),check:async()=>({state}),readReceipt:async()=>({code:'successful',data:{transaction:{...p.steps[0].call,hash,nonce:51,status:'success',data:Buffer.from(p.steps[0].call.data).toString('base64')}}})});
+  const bridge=createPublicationBridge({manifest:m,journalPath,token:'11'.repeat(32),readNonce:async url=>url.includes('/accounts/')?{address:m.owner,nonce:51}:{code:'successful',data:{nonce:51}},check:async()=>({state}),readReceipt:async()=>({code:'successful',data:{transaction:{...p.steps[0].call,hash,nonce:51,status:'success',data:Buffer.from(p.steps[0].call.data).toString('base64')}}})});
   const origin=await bridge.listen();
   const headers={'Content-Type':'application/json',Origin:origin,Authorization:'Bearer '+bridge.token};
   const request=async(path,body)=>{const r=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(body)}),data=await r.json();if(!r.ok)throw Error(data.error);return data;};
@@ -28,6 +28,7 @@ test('real HTTP bridge joins browser controller, wallet simulation, disk journal
   assert.equal((await f.request('/api/status',{})).history.active.txHash,hash);
   await assert.rejects(()=>client.submit());assert.deepEqual(f.counts(),{sends:1,signs:1});
   assert.equal((await client.reconcile()).status,'idle');assert.equal(f.store.getItem('attempt'),undefined);
+  const repeated=await f.request('/api/reconcile',{});assert.equal(repeated.status,'idle');assert.match(repeated.notice,/Nothing pending/);
 }));
 test('wrong origin, token, host, method and unexpected body fields are rejected',()=>fixture(async f=>{
   for(const change of [{Origin:'https://evil.example'},{Authorization:'Bearer wrong'}]){
@@ -60,4 +61,17 @@ test('backend send grant is single use and cannot be renewed after a lost respon
   await f.request('/api/prepare',{ticket:r.ticket,nonce:51});
   assert.equal((await f.request('/api/before-send',{ticket:r.ticket})).sendOnce,true);
   await assert.rejects(()=>f.request('/api/before-send',{ticket:r.ticket}),/cannot be sent again/);
+}));
+
+test('canceled signing can explicitly retry the exact nonce through HTTP without clearing its original entry',()=>fixture(async f=>{
+  const original=f.wallet.sign;f.wallet.sign=async()=>{throw Error('user canceled');};
+  const client=createPublisherClient(f);await client.review();await assert.rejects(()=>client.submit(),/canceled/);
+  await assert.rejects(()=>client.review(),/earlier attempt/);
+  f.wallet.sign=original;
+  const retry=await client.reviewRetry();assert.equal(retry.nonce,51);assert.equal(retry.call.data,p.steps[0].call.data);
+  assert.equal(await client.submit(),hash);assert.equal((await client.reconcile()).status,'idle');
+  const events=await readJournal(f.journalPath);
+  assert.equal(events.filter(e=>e.kind==='prepare').length,1);
+  assert.equal(events.filter(e=>e.kind==='retry-same-nonce').length,1);
+  assert.deepEqual(f.counts(),{sends:1,signs:1});
 }));
