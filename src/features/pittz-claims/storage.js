@@ -1,6 +1,5 @@
 // Keep Devnet SDK login and logout separate from the site's Mainnet session.
-export function isolatedStorage(storage) {
-  const prefix = 'pittz-claims-devnet:sdk:';
+export function isolatedStorage(storage, prefix = 'pittz-claims-devnet:sdk:') {
   const keys = () => Array.from({length: storage.length}, (_, i) => storage.key(i)).filter(key => key?.startsWith(prefix));
   return {
     getItem: key => storage.getItem(prefix + key),

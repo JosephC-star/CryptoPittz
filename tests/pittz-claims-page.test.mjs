@@ -19,7 +19,7 @@ const encode = n => Buffer.from(BigInt(n).toString(16).padStart(BigInt(n).toStri
 function fixture(overrides = {}) {
   const values = {getOpens: 100, getDeadline: 200, getBudget: 100000000, isSealed: 1, isClosed: 0,
     isPaused: 0, getDistributionTime: 100, getClaimedTotal: 0, getExpired: 0, getReserve: 50000000,
-    getAllocation: 60000000, hasClaimed: 0, ...overrides};
+    getAllocation: 60000000, hasClaimed: 0, getPausedSeconds: 0, ...overrides};
   return async fn => [fn === 'getRewardToken' ? Buffer.from(values.token || TOKEN).toString('base64') : encode(values[fn])];
 }
 test('reads actual contract allocation and rejects inconsistent configuration', async () => {
@@ -50,4 +50,11 @@ test('Devnet logout cannot clear a Mainnet session', () => {
   assert.equal(storage.getItem('sdk-dapp'), 'devnet');
   storage.clear();
   assert.equal(data.get('sdk-dapp'), 'mainnet'); assert.equal(storage.length, 0);
+});
+test('publisher SDK storage stays separate from claimant and Mainnet sessions', () => {
+  const data=new Map([['sdk-dapp','mainnet']]);
+  const backing={get length(){return data.size;},key:i=>[...data.keys()][i]??null,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  const claimant=isolatedStorage(backing),publisher=isolatedStorage(backing,'pittz-publisher-sdk:');
+  claimant.setItem('session','holder');publisher.setItem('session','operator');publisher.clear();
+  assert.equal(claimant.getItem('session'),'holder');assert.equal(data.get('sdk-dapp'),'mainnet');assert.equal(publisher.length,0);
 });
