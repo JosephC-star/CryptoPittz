@@ -150,3 +150,22 @@ test('unknown coverage kinds are rejected rather than treated as legacy verified
   const {input, inventory} = fixture(); input.sourceCoverage = {schemaVersion: 1, mode: 'approved'};
   assert.throws(() => reviewEligibility(input, inventory), /Unsupported source coverage/);
 });
+
+async function selectedProfile(input, inventory) {
+  const {createHash}=await import('node:crypto');
+  return {schemaVersion:1,mode:'official-index-v1-reviewed-evidence',policyProfile:'official-index-OOX-XOXNO-v1',status:'source-reconciled',assurance:'official-index-reconciled',listingScope:'canonical-OOX-XOXNO-plus-all-contract-held',cutoff:input.cutoff,
+    inventorySha256:createHash('sha256').update(JSON.stringify(inventory.map(r=>[`${r.collection}:${r.nonce}`,r.rank]).sort())).digest('hex'),
+    sourceManifestSha256:Object.fromEntries(['ownership','recovery','starting','cutoff','window','events','oox','xoxno'].map(k=>[k,'a'.repeat(64)]))};
+}
+test('selected official-index scope permits draft replay without claiming independent completeness',async()=>{
+ const {input,inventory}=fixture();input.sourceCoverage=await selectedProfile(input,inventory);
+ const r=reviewEligibility(input,inventory);assert.equal(r.status,'replayed');assert.equal(r.counts.Eligible,6705);assert.equal(r.publicationReady,false);assert.equal(r.sourcePolicy.independentChainCompletenessVerified,false);
+});
+test('selected profile requires exact inventory, cutoff, scope and full source references',async()=>{
+ for(const mutate of [c=>{c.cutoff='2026-01-01T00:00:00Z'},c=>{c.listingScope='all-marketplaces'},c=>{delete c.sourceManifestSha256.xoxno},c=>{c.inventorySha256='0'.repeat(64)}]){
+  const {input,inventory}=fixture();input.sourceCoverage=await selectedProfile(input,inventory);mutate(input.sourceCoverage);assert.throws(()=>reviewEligibility(input,inventory),/source policy binding/);
+ }
+});
+test('a selected source profile does not bypass missing or unverified NFT history',async()=>{
+ const {input,inventory}=fixture();input.sourceCoverage=await selectedProfile(input,inventory);input.nfts[0].evidence='unverified';const r=reviewEligibility(input,inventory);assert.equal(r.status,'blocked');assert.equal(r.rows,undefined);
+});

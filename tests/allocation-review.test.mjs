@@ -49,3 +49,10 @@ test('a source coverage review suppresses all monetary output even with verified
  const f=fixture();f.evidence.sourceCoverage={schemaVersion:1,mode:'read-only-pittz-coverage-review',status:'blocked-coverage',publicationReady:true};
  const r=run(f);assert.equal(r.status,'blocked-evidence');assert.equal(r.rows,undefined);assert.equal(r.wallets,undefined);assert.equal(r.totals,undefined);assert.equal(r.publicationReady,false);
 });
+
+test('selected source policy calculates an illustrative draft while retaining production blockers',async()=>{
+ const {createHash}=await import('node:crypto');const f=fixture();
+ f.evidence.sourceCoverage={schemaVersion:1,mode:'official-index-v1-reviewed-evidence',policyProfile:'official-index-OOX-XOXNO-v1',status:'source-reconciled',assurance:'official-index-reconciled',listingScope:'canonical-OOX-XOXNO-plus-all-contract-held',cutoff:f.evidence.cutoff,
+ inventorySha256:createHash('sha256').update(JSON.stringify(f.inventory.map(r=>[`${r.collection}:${r.nonce}`,r.rank]).sort())).digest('hex'),sourceManifestSha256:Object.fromEntries(['ownership','recovery','starting','cutoff','window','events','oox','xoxno'].map(k=>[k,'a'.repeat(64)]))};
+ const r=run(f);assert.equal(r.status,'draft-calculated');assert.equal(r.totals.walletTotalAtomic,'110');assert.equal(r.publicationReady,false);assert.equal(r.eligibilityVerified,false);assert.equal(r.sourcePolicy.independentChainCompletenessVerified,false);assert(r.publicationBlockers.some(s=>s.includes('launch date')));assert.equal(r.sourceLimitations.length,2);
+});

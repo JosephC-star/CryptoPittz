@@ -107,13 +107,53 @@ def review(ownership,recovery,history,cutoff,oox,xoxno):
             'contractExclusions':[{'wallet':owner,'NFTs':n,'requiresVenueDecoderToExclude':False} for owner,n in sorted(contracts.items())],
             'blockers':blockers,'rows':rows,'sourceManifestSha256':{name:sha(path) for name,path in [('ownership',ownership/'capture.json'),('recovery',recovery/'recovery.json'),('starting',history/'holdings/holdings.json'),('cutoff',cutoff/'cutoff-holdings/holdings.json'),('window',window/'window.json'),('events',cutoff/'raw-events/events.json'),('oox',oox/'query-capture.json'),('xoxno',xoxno/'query-capture.json')]}}
 
+
+def v1_evidence(report):
+    """Create scoped draft evidence only after the caller's complete offline review."""
+    if report.get('mode')!='read-only-pittz-coverage-review' or report.get('publicationReady') is not False or report.get('eligibilityVerified') is not False or report['cutoffMs']-report['startingMs']!=172800000:
+        raise ValueError('Complete read-only source review required')
+    rows=report['rows']
+    if len(rows)!=6705 or len({(r['collection'],r['nonce']) for r in rows})!=6705 or set(report['venueScopes'])!={'OOX','XOXNO'}:
+        raise ValueError('Complete inventory and canonical scopes required')
+    cutoff=__import__('datetime').datetime.fromtimestamp(report['cutoffMs']/1000,__import__('datetime').timezone.utc).isoformat()
+    inventory=[{k:r[k] for k in ('collection','nonce','rank')} for r in rows]
+    reference=sorted([[f"{r['collection']}:{r['nonce']}",r['rank']] for r in rows])
+    digest=hashlib.sha256(json.dumps(reference,separators=(',',':')).encode()).hexdigest()
+    marker={'schemaVersion':1,'mode':'official-index-v1-reviewed-evidence','policyProfile':'official-index-OOX-XOXNO-v1',
+            'status':'source-reconciled','assurance':'official-index-reconciled','listingScope':'canonical-OOX-XOXNO-plus-all-contract-held',
+            'cutoff':cutoff,'inventorySha256':digest,'sourceManifestSha256':report['sourceManifestSha256']}
+    nfts=[]
+    for row in rows:
+        contract=m.address_bytes(row['wallet'])[:8]==bytes(8)
+        if contract!=row['contractHeld']:raise ValueError('Custody classification mismatch')
+        nfts.append({**{k:row[k] for k in ('collection','nonce','rank')},'evidence':'verified',
+                     'anchor':{'wallet':row['wallet'],'listed':row['canonicalVenue'] is not None,'escrow':contract},'events':[]})
+    return {'cutoff':cutoff,'sourceCoverage':marker,'nfts':nfts},inventory
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('ownership','recovery','history','cutoff','oox','xoxno','output'):p.add_argument(name,type=Path)
+    p.add_argument('--policy-profile',choices=['review-only','official-index-OOX-XOXNO-v1'],default='review-only')
     a=p.parse_args();r=review(a.ownership,a.recovery,a.history,a.cutoff,a.oox,a.xoxno);a.output.mkdir(parents=True,exist_ok=False)
     (a.output/'coverage.json').write_text(json.dumps(r,indent=2)+'\n')
     cutoff=__import__('datetime').datetime.fromtimestamp(r['cutoffMs']/1000,__import__('datetime').timezone.utc).isoformat()
     inventory=[{k:row[k] for k in ('collection','nonce','rank')} for row in r['rows']]
     evidence={'cutoff':cutoff,'sourceCoverage':{k:r[k] for k in ('schemaVersion','mode','status','summary','blockers')},'nfts':[{**row,'evidence':'unverified'} for row in inventory]}
+    if a.policy_profile=='official-index-OOX-XOXNO-v1':
+        evidence,inventory=v1_evidence(r)
+        r['selectedPolicyProfile']=a.policy_profile
+        r['status']='policy-qualified-review'
+        r['summary']['policyQualifiedWalletHeld']=r['summary']['walletHeldBlocked']
+        r['summary']['walletHeldBlocked']=0
+        r['continuousOwnershipUnderSelectedPolicy']=True
+        r['listingCoverageUnderSelectedScope']=True
+        r['sourceLimitations']=[b['reason'] for b in r['blockers'][:2]]
+        r['blockers']=r['blockers'][2:]
+        for row in r['rows']:
+            if not row['contractHeld']:
+                row['decision']='policy-qualified-wallet-held'
+                row['eligible']=True
+        r['policySelection']='User selected official indexes with safeguards and OOX/XOXNO plus all contract custody exclusion; retrospective draft only.'
+        (a.output/'coverage.json').write_text(json.dumps(r,indent=2)+'\n')
     (a.output/'inventory.json').write_text(json.dumps(inventory,indent=2)+'\n');(a.output/'eligibility-input.json').write_text(json.dumps(evidence,indent=2)+'\n')
     print(json.dumps(r['summary'],indent=2))

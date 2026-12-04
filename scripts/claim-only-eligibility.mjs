@@ -31,21 +31,33 @@ export function reviewEligibility(input, inventory) {
       throw Error(`Incomplete reference inventory: ${collection}`);
     }
   }
-  // A captured coverage review is not an eligibility certification.
+  let sourcePolicy;
   if (Object.hasOwn(input, 'sourceCoverage')) {
     const coverage = input.sourceCoverage;
-    if (!coverage || coverage.schemaVersion !== 1 ||
-        coverage.mode !== 'read-only-pittz-coverage-review') {
-      throw Error('Unsupported source coverage input.');
+    if (coverage?.schemaVersion === 1 && coverage.mode === 'read-only-pittz-coverage-review') {
+      return {
+        mode: 'offline-claim-only-eligibility-review', cutoff: input.cutoff,
+        status: 'blocked', publicationReady: false,
+        sourceCoverage: 'Read-only coverage review is not an eligibility certification',
+        inventorySha256: createHash('sha256').update(JSON.stringify([...reference].sort())).digest('hex'),
+        coverage: {reference: reference.size, observed: input.nfts.length}, counts: {},
+        unresolved: [{id: 'source-coverage', reason: 'No operational source policy selected for this read-only coverage review'}],
+      };
     }
-    return {
-      mode: 'offline-claim-only-eligibility-review', cutoff: input.cutoff,
-      status: 'blocked', publicationReady: false,
-      sourceCoverage: 'Read-only coverage review is not an eligibility certification',
-      inventorySha256: createHash('sha256').update(JSON.stringify([...reference].sort())).digest('hex'),
-      coverage: {reference: reference.size, observed: input.nfts.length}, counts: {},
-      unresolved: [{id: 'source-coverage', reason: 'History assurance, listing scope and production boundary remain unresolved'}],
-    };
+    const expectedHashes = ['ownership', 'recovery', 'starting', 'cutoff', 'window', 'events', 'oox', 'xoxno'].sort();
+    const hashes = coverage?.sourceManifestSha256;
+    const inventoryHash = createHash('sha256').update(JSON.stringify([...reference].sort())).digest('hex');
+    if (!coverage || coverage.schemaVersion !== 1 || coverage.mode !== 'official-index-v1-reviewed-evidence' ||
+        coverage.policyProfile !== 'official-index-OOX-XOXNO-v1' || coverage.status !== 'source-reconciled' ||
+        coverage.assurance !== 'official-index-reconciled' || coverage.listingScope !== 'canonical-OOX-XOXNO-plus-all-contract-held' ||
+        coverage.cutoff !== input.cutoff || coverage.inventorySha256 !== inventoryHash ||
+        !hashes || typeof hashes !== 'object' || Array.isArray(hashes) ||
+        JSON.stringify(Object.keys(hashes).sort()) !== JSON.stringify(expectedHashes) ||
+        Object.values(hashes).some(value => typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) {
+      throw Error('Unsupported source coverage input or mismatched source policy binding.');
+    }
+    sourcePolicy = {profile: coverage.policyProfile, assurance: coverage.assurance, listingScope: coverage.listingScope,
+      sourceManifestSha256: hashes, independentChainCompletenessVerified: false};
   }
   const seen = new Set(), rows = [], unresolved = [];
   for (const nft of input.nfts) {
@@ -77,7 +89,8 @@ export function reviewEligibility(input, inventory) {
     cutoff: input.cutoff,
     status: unresolved.length ? 'blocked' : 'replayed',
     publicationReady: false,
-    sourceCoverage: 'Supplied verification flags; independently reconciled collection evidence still required',
+    sourceCoverage: sourcePolicy ? 'Official-index evidence under the selected v1 scope; no independent chain-completeness proof' : 'Supplied verification flags; independently reconciled collection evidence still required',
+    ...(sourcePolicy ? {sourcePolicy} : {}),
     inventorySha256: createHash('sha256').update(JSON.stringify([...reference].sort())).digest('hex'),
     coverage: {reference: reference.size, observed: seen.size},
     counts, unresolved,

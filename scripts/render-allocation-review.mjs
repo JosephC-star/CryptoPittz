@@ -8,10 +8,10 @@ export function renderAllocationReview(report){
 const report=JSON.parse(document.getElementById('report').textContent),$=id=>document.getElementById(id);let page=0;
 const text=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el;};
 const units=v=>{const n=BigInt(v),f=String(n%1000000n).padStart(6,'0').replace(/0+$/,'');return String(n/1000000n)+(f?'.'+f:'');};
-$('summary').textContent='Historical cutoff: '+report.cutoff+' · '+report.status;
+$('summary').textContent='Historical cutoff: '+report.cutoff+' · '+report.status+(report.sourcePolicy?' · Official-index v1 scope; not independently complete chain history':'');
 for(const [label,value] of Object.entries(report.counts||{})){const el=document.createElement('div');el.className='stat';el.append(text('strong',value),text('span',label));$('stats').append(el);}
 for(const gate of report.publicationBlockers)$('gates').append(text('li',gate));
-$('assumptions').textContent=JSON.stringify({assumptions:report.assumptions,scenario:report.scenario,coverage:report.coverage,totals:report.totals,sourceFileSha256:report.sourceFileSha256},null,2);
+$('assumptions').textContent=JSON.stringify({assumptions:report.assumptions,scenario:report.scenario,coverage:report.coverage,totals:report.totals,sourceFileSha256:report.sourceFileSha256,sourcePolicy:report.sourcePolicy,sourceLimitations:report.sourceLimitations},null,2);
 function render(){const nft=$('view').value==='nfts',q=$('search').value.trim().toLowerCase(),filter=$('filter').value;
  const rows=(nft?report.rows||[]:report.wallets||[]).filter(r=>{const eligible=nft?r.eligible:r.eligibleNFTs>0;return (filter==='all'||(filter==='eligible'?eligible:!eligible))&&((r.wallet+' '+(r.id||'')+' '+(r.reason||'')).toLowerCase().includes(q));});
  page=Math.min(page,Math.max(0,Math.ceil(rows.length/25)-1));$('head').replaceChildren();$('body').replaceChildren();
