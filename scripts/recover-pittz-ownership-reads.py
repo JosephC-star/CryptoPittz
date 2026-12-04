@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import importlib.util
 spec=importlib.util.spec_from_file_location('review_capture',Path(__file__).with_name('review-pittz-ownership-capture.py'))
@@ -24,20 +25,28 @@ def recover(capture_directory, output_directory, request=m.probe.fetch):
         following=json.loads((root/f'network/shard-{shard}-execution-confirmation.json').read_text())['data']['block']
         b['executionRootHash']=m.execution_root(b,following);blocks[shard]=b
     report['expectedNFTs']=len(rows);save()
-    for i,row in enumerate(rows):
+    def read(row):
         owner=row['observedOwner'];block=blocks[m.shard_for(owner)]
         url=m.base.GATEWAY+f'/address/{owner}/nft/{row["collection"]}/nonce/{row["nonce"]}?blockNonce={block["nonce"]}'
         started=m.base.utc_now()
         try:
-            body,status=request(url);name=f'nft-{i:04}.json';(output/name).write_bytes(body)
-            report['sources'].append({'path':name,'url':url,'startedAt':started,'finishedAt':m.base.utc_now(),'httpStatus':status,
-                                      'bytes':len(body),'sha256':hashlib.sha256(body).hexdigest(),'identifier':row['identifier'],'owner':owner})
+            body,status=request(url)
+            return row,block,url,started,body,status,None
+        except Exception as error:return row,block,url,started,None,None,str(error)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for i,(row,block,url,started,body,status,error) in enumerate(pool.map(read,rows)):
+            owner=row['observedOwner']
+            try:
+                if error:raise ValueError(error)
+                name=f'nft-{i:04}.json';(output/name).write_bytes(body)
+                report['sources'].append({'path':name,'url':url,'startedAt':started,'finishedAt':m.base.utc_now(),'httpStatus':status,
+                                          'bytes':len(body),'sha256':hashlib.sha256(body).hexdigest(),'identifier':row['identifier'],'owner':owner})
+                save()
+                if status!=200:raise ValueError(f'Targeted HTTP {status}')
+                m.verify_nft(json.loads(body,object_pairs_hook=m.base.unique_keys),block,row)
+                report['matchedNFTs']+=1
+            except Exception as error:report['errors'].append({'identifier':row['identifier'],'owner':owner,'reason':str(error)})
             save()
-            if status!=200:raise ValueError(f'Targeted HTTP {status}')
-            m.verify_nft(json.loads(body,object_pairs_hook=m.base.unique_keys),block,row)
-            report['matchedNFTs']+=1
-        except Exception as error:report['errors'].append({'identifier':row['identifier'],'owner':owner,'reason':str(error)})
-        save()
     if not report['errors'] and report['matchedNFTs']==len(rows):report['status']='targeted-reads-matched'
     save();return report
 
