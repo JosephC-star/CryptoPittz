@@ -19,7 +19,7 @@ const encode = n => Buffer.from(BigInt(n).toString(16).padStart(BigInt(n).toStri
 function fixture(overrides = {}) {
   const values = {getOpens: 100, getDeadline: 200, getBudget: 100000000, isSealed: 1, isClosed: 0,
     isPaused: 0, getDistributionTime: 100, getClaimedTotal: 0, getExpired: 0, getReserve: 50000000,
-    getAllocation: 60000000, hasClaimed: 0, ...overrides};
+    getAllocation: 60000000, hasClaimed: 0, getPausedSeconds: 0, ...overrides};
   return async fn => [fn === 'getRewardToken' ? Buffer.from(values.token || TOKEN).toString('base64') : encode(values[fn])];
 }
 test('reads actual contract allocation and rejects inconsistent configuration', async () => {
