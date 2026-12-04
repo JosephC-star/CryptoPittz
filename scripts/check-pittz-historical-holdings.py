@@ -35,7 +35,20 @@ def check_response(response, block, rows, point=False):
     return out
 
 
-def run(output, ownership, recovery, boundary, resume=False, limit=None, request=m.probe.fetch):
+def equivalent_root_rows(source, target, rows):
+    """Reuse validated membership only when the entire shard execution trie agrees."""
+    root=source.get('executionRootHash')
+    if source.get('shard')!=target.get('shard') or not m.base.HASH.fullmatch(root or '') or root!=target.get('executionRootHash'):
+        return None
+    return {'status':'root-equivalent-source-reuse',
+            'sourceBlock':{k:source[k] for k in ('shard','nonce','hash','executionRootHash')},
+            'targetBlock':{k:target[k] for k in ('shard','nonce','hash','executionRootHash')},
+            'rows':[{'identifier':r['identifier'],'status':'same-owner-observed'} for r in rows]}
+
+
+def run(output, ownership, recovery, boundary, resume=False, limit=None, request=m.probe.fetch, boundary_name="start", reuse_equal_roots=False):
+    if boundary_name not in ("start","cutoff") or (reuse_equal_roots and boundary_name!="cutoff"):
+        raise ValueError("Root reuse is restricted to saved ending holdings and the cutoff boundary")
     ownership,recovery,boundary=map(Path,(ownership,recovery,boundary))
     # Revalidate both full inventories, raw ownership bytes and targeted recoveries.
     reviewer=m.helper('review-pittz-ownership-capture.py')
@@ -47,11 +60,18 @@ def run(output, ownership, recovery, boundary, resume=False, limit=None, request
     grouped={}
     for collection in m.base.SPECS:
         for row in json.loads((ownership/f'inventory/{collection}-observations.json').read_text()):grouped.setdefault(row['observedOwner'],[]).append(row)
-    owners=sorted(grouped);blocks={int(s):v['start']['atOrBefore'] for s,v in w['boundaries'].items()}
+    owners=sorted(grouped);blocks={int(s):v[boundary_name]['atOrBefore'] for s,v in w['boundaries'].items()}
+    saved_blocks={}
+    if reuse_equal_roots:
+        for shard in range(3):
+            b=json.loads((ownership/f"network/shard-{shard}-block.json").read_text())["data"]["block"]
+            following=json.loads((ownership/f"network/shard-{shard}-execution-confirmation.json").read_text())["data"]["block"]
+            b["executionRootHash"]=m.execution_root(b,following);saved_blocks[shard]=b
     root=Path(output)
     if resume:
         report=json.loads((root/'holdings.json').read_text(),object_pairs_hook=m.base.unique_keys)
         if report.get('bindings')!=bindings or report.get('mode')!='historical-pittz-holdings-comparison' or any(report.get(k) is not False for k in ('publicationReady','eligibilityVerified','continuousOwnershipVerified')) or report.get('startMs')!=w['startMs'] or report.get('cutoffMs')!=w['cutoffMs']:raise ValueError('Resume source/readiness mismatch')
+        if report.get('boundaryName','start')!=boundary_name or report.get('reuseEqualRoots',False)!=reuse_equal_roots:raise ValueError('Resume boundary/reuse mismatch')
         allowed={f'control-{s}' for s in range(3)} | {f'wallet-{i:04}' for i in range(len(owners))} | {f'nft-{i:04}-{r["identifier"]}' for i,o in enumerate(owners) for r in grouped[o]}
         if (set(report['sources']) | set(report['results'])) - allowed:raise ValueError('Unexpected retained request key')
         # Only bulk outcomes survive long enough to be recomputed below. Point
@@ -59,11 +79,11 @@ def run(output, ownership, recovery, boundary, resume=False, limit=None, request
         report['results']={k:v for k,v in report['results'].items() if k.startswith('wallet-')}
     else:
         root.mkdir(parents=True,exist_ok=False)
-        report={'mode':'historical-pittz-holdings-comparison','bindings':bindings,'startMs':w['startMs'],'cutoffMs':w['cutoffMs'],
+        report={'mode':'historical-pittz-holdings-comparison','bindings':bindings,'boundaryName':boundary_name,'reuseEqualRoots':reuse_equal_roots,'startMs':w['startMs'],'cutoffMs':w['cutoffMs'],
                 'publicationReady':False,'eligibilityVerified':False,'continuousOwnershipVerified':False,
                 'sources':{},'results':{},'controls':{},'expectedWallets':len(owners),'expectedNFTs':6705,
                 'limitations':['Matching endpoints do not prove uninterrupted ownership.',
-                               'Saved ending holdings precede this proposal cutoff by up to 20 seconds on shards 0 and 1.',
+                               *(['Saved ending holdings precede this proposal cutoff by up to 20 seconds on shards 0 and 1.'] if boundary_name=='start' else []),
                                'Finalized execution boundaries, complete transfer history and marketplace scope remain unverified.']}
     def save():
         tmp=root/'holdings.json.tmp';tmp.write_text(json.dumps(report,indent=2)+'\n');tmp.replace(root/'holdings.json')
@@ -102,6 +122,11 @@ def run(output, ownership, recovery, boundary, resume=False, limit=None, request
     for i,owner in enumerate(owners):
         block=blocks[m.shard_for(owner)];key=f'wallet-{i:04}'
         url=m.base.GATEWAY+f'/address/{owner}/esdt?blockNonce={block["nonce"]}'
+        if reuse_equal_roots:
+            reused=equivalent_root_rows(saved_blocks[m.shard_for(owner)],block,grouped[owner])
+            if reused is not None:
+                report['results'][key]=reused
+                continue
         if key in report['results']:
             # Recompute from retained bytes rather than trusting saved derived success.
             data=retained(key,url)
@@ -153,6 +178,9 @@ def run(output, ownership, recovery, boundary, resume=False, limit=None, request
     report['summary']={'bulkWalletsAttempted':sum(f'wallet-{i:04}' in report['results'] for i in range(len(owners))),
         'sameOwnerObserved':sum(v=='same-owner-observed' for v in rows.values()),
         'absentFromCandidateWallet':sum(v=='absent-from-candidate-wallet' for v in rows.values()),'unresolvedNFTs':6705-len(rows)}
+    if boundary_name=='cutoff':
+        reused=[r for r in report['results'].values() if r.get('status')=='root-equivalent-source-reuse']
+        report['summary'].update(walletsReviewed=report['summary']['bulkWalletsAttempted'],bulkWalletsAttempted=sum(k.startswith('wallet-') for k in report['sources']),rootEquivalentWallets=len(reused),rootEquivalentNFTs=sum(len(r['rows']) for r in reused))
     report['status']='historical-holdings-compared-continuity-unverified' if len(rows)==6705 else ('needs-source-review' if complete else 'paused')
     save();return report
 
@@ -160,7 +188,9 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('output','ownership','recovery','boundary'):parser.add_argument(name)
     parser.add_argument('--resume',action='store_true');parser.add_argument('--wallet-limit',type=int)
+    parser.add_argument('--boundary-name',choices=['start','cutoff'],default='start')
+    parser.add_argument('--reuse-equal-roots',action='store_true')
     args=parser.parse_args()
     if args.wallet_limit is not None and args.wallet_limit<0:parser.error('wallet limit must be nonnegative')
-    r=run(args.output,args.ownership,args.recovery,args.boundary,args.resume,args.wallet_limit)
+    r=run(args.output,args.ownership,args.recovery,args.boundary,args.resume,args.wallet_limit,boundary_name=args.boundary_name,reuse_equal_roots=args.reuse_equal_roots)
     print(json.dumps({'status':r['status'],**r['summary']},indent=2))

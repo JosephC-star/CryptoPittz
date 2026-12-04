@@ -64,3 +64,20 @@ class ResumeTests(unittest.TestCase):
     m.run(out,source,recovery,boundary,limit=0,request=lambda u:(b'{"error":"missing header nonce"}',500))
     (out/'control-0.json').write_text('{"error":"different nonce error"}')
     with self.assertRaises(ValueError):m.run(out,source,recovery,boundary,resume=True,limit=0,request=lambda u:self.fail('Changed evidence refetched'))
+
+class RootReuseTests(unittest.TestCase):
+ def test_unchanged_root_allows_different_header_without_forging_response(self):
+  a={'shard':1,'nonce':10,'hash':'a'*64,'executionRootHash':'c'*64}
+  b={'shard':1,'nonce':27,'hash':'b'*64,'executionRootHash':'c'*64}
+  r=m.equivalent_root_rows(a,b,[{'identifier':'PITTZ-1a4c2d-01'}])
+  self.assertEqual(r['sourceBlock']['nonce'],10)
+  self.assertEqual(r['targetBlock']['nonce'],27)
+  self.assertEqual(r['rows'][0]['status'],'same-owner-observed')
+ def test_reuse_rejects_different_shard_root_and_missing_roots(self):
+  a={'shard':1,'nonce':10,'hash':'a'*64,'executionRootHash':'c'*64}
+  for change in ({'shard':2},{'executionRootHash':'d'*64},{'executionRootHash':''},{'executionRootHash':None}):
+   self.assertIsNone(m.equivalent_root_rows(a,{**a,**change},[]))
+  del a['executionRootHash']
+  self.assertIsNone(m.equivalent_root_rows(a,a,[]))
+ def test_ending_state_cannot_be_reused_as_starting_holdings(self):
+  with self.assertRaises(ValueError):m.run('unused','unused','unused','unused',reuse_equal_roots=True)
