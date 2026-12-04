@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "mode": "read-only-allocation-scenario",
+  "budgetAtomic": "50000000",
+  "units": "illustrative-six-decimal-atoms"
+}
