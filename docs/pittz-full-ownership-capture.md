@@ -55,3 +55,22 @@ The live check returned OOX HTTP 403. XOXNO returned 79 Original and 21 Vice lis
 - Only then produce verified eligibility input and a reviewed weekly allocation.
 
 No new timed 48-hour rehearsal or recurring collector service is started by these commands. Running one ownership capture does not make it a valid complete rehearsal anchor. November archive access remains unresolved. Existing claim/settlement tests remain usable.
+
+## Resumable read batches
+
+The workspace reset during the first full run removed its unsaved raw capture before a final archive was created. Its observed progress (6,520 ownership matches, 185 pending targeted reads) is session history only; it must not be treated as retained verified evidence. The source code and earlier small checkpoints remain available.
+
+The collector now supports bounded batches:
+
+```sh
+# Prepare both inventories, shard blocks/execution proofs and negative controls.
+python scripts/collect-pittz-ownership.py FRESH_DIRECTORY --wallet-limit 0
+# Check and archive this prepared checkpoint before continuing.
+python scripts/collect-pittz-ownership.py FRESH_DIRECTORY --verify
+# Read the next 100 unprocessed wallets at the same pinned blocks.
+python scripts/collect-pittz-ownership.py FRESH_DIRECTORY --resume --wallet-limit 100
+```
+
+A batch with pending wallets ends as `capture-paused`, keeping publication and eligibility false. Resume first checks the retained file list and checksums, reconstructs the same inventory and execution proofs, and revalidates previously successful wallet responses. It skips completed wallet attempts, preserving failed reads for explicit targeted recovery. It does not refresh inventory, choose newer blocks or silently repeat a transaction. Archive the entire directory after each finished batch and preserve the prior version until replacement succeeds. An interrupted in-progress batch may need the last complete archive restored; resume does not waive integrity checks to accept missing files. Supported historical state retention still limits how long a pinned capture can be resumed.
+
+Checkpoint archives are separate evidence artifacts; the source stays in Git. A capture is not durably saved merely because its local manifest says paused. The operator must finish the archive save before reporting it as recoverable.

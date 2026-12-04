@@ -70,6 +70,7 @@ def review(directory, recovery_directory=None):
                 matched.extend(recovered[(owner,row['identifier'])] for row in grouped[owner])
             else:errors.append({'owner':owner,'expectedNFTs':len(grouped[owner]),'reason':'Targeted recovery incomplete'})
     return {'mode':'retained-pittz-ownership-review','status':'ownership-reconciled-with-coverage-gaps' if not errors else 'blocked',
+            'bulkWalletAttemptsComplete':len(manifest['walletResults'])==len(grouped),
             'recoveryUsed':recovery_directory is not None,'originalBulkUnresolvedWallets':original_errors,
             'expectedNFTs':sum(collector.base.SPECS.values()),'matchedNFTs':len(matched),'wallets':len(grouped),
             'contractHeldNFTs':sum(r['contractHeld'] for r in matched),'unresolvedWallets':errors,

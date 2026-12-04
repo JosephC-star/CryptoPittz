@@ -12,6 +12,8 @@ m=reviewer.collector
 
 def recover(capture_directory, output_directory, request=m.probe.fetch):
     root=Path(capture_directory);initial=reviewer.review(root)
+    if initial.get('bulkWalletAttemptsComplete') is not True:
+        raise ValueError('Finish or resume all bulk wallet batches before targeted recovery')
     output=Path(output_directory);output.mkdir(parents=True,exist_ok=False)
     report={'mode':'targeted-pittz-ownership-recovery','status':'incomplete','publicationReady':False,'eligibilityVerified':False,
             'sourceCaptureManifestSha256':hashlib.sha256((root/'capture.json').read_bytes()).hexdigest(),

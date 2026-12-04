@@ -50,7 +50,7 @@ class OwnershipTests(unittest.TestCase):
 if __name__=='__main__':unittest.main()
 
 class WholeCaptureTests(unittest.TestCase):
-    def run_capture(self, directory, defect=None):
+    def run_capture(self, directory, defect=None, limit=None):
         import json
         from urllib.parse import urlparse
         owners=['erd1knju80ynx2vst4uasev5t4wths8nppqj8vhzlmvcan9h5hvtvr6qpjljpt','erd1ffn92ph5qs7r22tss8pv3m56z8tlcg2rqa7sdc66rhnsq5c6j8gs6fr8an','erd1dej9vun846hsprqky9q3j6g5vky7vckdqkgsha3vxhka7xulhslqhjlfwa']
@@ -85,7 +85,8 @@ class WholeCaptureTests(unittest.TestCase):
             v={'code':'successful','data':{'blockInfo':{'nonce':80,'hash':b['hash'],'rootHash':b['stateRootHash']},'esdts':tokens}}
             return json.dumps(v).encode(),200
         capture.wallet_request=wallet_request
-        return capture.collect_ownership(workers=2)
+        self.last_capture=capture
+        return capture.collect_ownership(workers=2, wallet_limit=limit)
     def test_full_inventory_never_certifies_listing_or_48h(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
@@ -120,6 +121,32 @@ class WholeCaptureTests(unittest.TestCase):
             self.assertFalse(review['eligibilityVerified'])
             (target/'nft-0000.json').write_text('{}')
             with self.assertRaises(ValueError):recovery.reviewer.review(root,target)
+    def test_paused_batches_resume_without_repeating_completed_wallets(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'capture'
+            first=self.run_capture(root,limit=1)
+            self.assertEqual(first['status'],'capture-paused')
+            transport=self.last_capture.wallet_request
+            def no_network(url):raise AssertionError('Preparation must not be fetched again')
+            second=m.OwnershipCollector(root,request=no_network,wallet_request=transport,resume=True).collect_ownership(wallet_limit=1)
+            self.assertEqual(second['status'],'capture-paused')
+            third=m.OwnershipCollector(root,request=no_network,wallet_request=transport,resume=True).collect_ownership(wallet_limit=1)
+            self.assertEqual(third['status'],'ownership-captured-with-coverage-gaps')
+            self.assertEqual(third['matchedNFTs'],6705)
+            self.assertEqual(len(third['walletResults']),3)
+            self.assertFalse(third['publicationReady'])
+    def test_preparation_only_is_saved_and_tampering_blocks_resume(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'capture';r=self.run_capture(root,limit=0)
+            self.assertEqual(r['status'],'capture-paused')
+            self.assertEqual(r['walletResults'],[])
+            recovery=m.helper('recover-pittz-ownership-reads.py')
+            with self.assertRaises(ValueError):recovery.recover(root,Path(d)/'recovery')
+            self.assertFalse((Path(d)/'recovery').exists())
+            (root/'network/shard-0-block.json').write_text('{}')
+            with self.assertRaises(ValueError):m.OwnershipCollector(root,resume=True)
     def test_missing_nft_blocks_whole_capture(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

@@ -102,7 +102,16 @@ def verify_nft(response, block, row):
 
 
 class OwnershipCollector(base.Collector):
-    def __init__(self, directory, request=base.fetch, wallet_request=probe.fetch):
+    def __init__(self, directory, request=base.fetch, wallet_request=probe.fetch, resume=False):
+        self.resuming = resume
+        if resume:
+            base.verify_capture(directory, expected_mode='pittz-block-pinned-ownership-capture')
+            self.root = Path(directory)
+            self.report = json.loads((self.root / 'capture.json').read_text(), object_pairs_hook=base.unique_keys)
+            if not self.report.get('prepared') or self.report['status'] not in ('capture-paused', 'capture-incomplete'):
+                raise ValueError('Resume requires a completed preparation checkpoint')
+            self.request, self.wallet_request = request, wallet_request
+            return
         now = int(datetime.now(timezone.utc).timestamp())
         super().__init__(directory, now - 172800, now, request=request)
         self.wallet_request = wallet_request
@@ -127,48 +136,79 @@ class OwnershipCollector(base.Collector):
             raise ValueError(f'Wallet HTTP {status}: {owner}')
         return json.loads(body, object_pairs_hook=base.unique_keys)
 
-    def collect_ownership(self, workers=4):
+    def collect_ownership(self, workers=4, wallet_limit=None):
         if type(workers) is not int or not 1 <= workers <= 4:
             raise ValueError('Choose 1 through 4 read workers')
+        if wallet_limit is not None and (type(wallet_limit) is not int or wallet_limit < 0):
+            raise ValueError('Wallet limit must be a nonnegative integer')
         verified = []
         try:
-            config = self.get('network/config.json', base.GATEWAY + '/network/config')
-            settings = config.get('data', {}).get('config', {})
-            if settings.get('erd_chain_id') != '1' or settings.get('erd_num_shards_without_meta') != 3:
-                raise ValueError('Expected Mainnet three-shard configuration')
-            grouped = {}
-            for collection, expected in base.SPECS.items():
-                self.report['collections'][collection] = self.inventory(collection, expected)
-                for row in json.loads((self.root / f'inventory/{collection}-observations.json').read_text()):
-                    shard_for(row['observedOwner'])
-                    grouped.setdefault(row['observedOwner'], []).append(row)
-                self.save_manifest()
-            for shard in range(3):
-                status = self.get(f'network/shard-{shard}-status.json', base.GATEWAY + f'/network/status/{shard}')['data']['status']
-                nonce = min(status['erd_nonce'], status['erd_highest_final_nonce']) - 20
-                if type(nonce) is not int or nonce < 1:
-                    raise ValueError('Invalid shard sample nonce')
-                block = self.get(f'network/shard-{shard}-block.json', base.GATEWAY + f'/block/{shard}/by-nonce/{nonce}')['data']['block']
-                if block.get('nonce') != nonce or block.get('shard') != shard or block.get('chainID') != '1' or not base.HASH.fullmatch(block.get('hash', '')) or not base.HASH.fullmatch(block.get('stateRootHash', '')):
-                    raise ValueError('Shard block identity mismatch')
-                following = self.get(f'network/shard-{shard}-execution-confirmation.json', base.GATEWAY + f'/block/{shard}/by-nonce/{nonce + 1}')['data']['block']
-                block['executionRootHash'] = execution_root(block, following)
-                self.report['blocks'][str(shard)] = block
-                self.save_manifest()
-            self.report['expectedWallets'] = len(grouped)
-            for shard in range(3):
-                owner = next((a for a in grouped if shard_for(a) == shard), None)
-                if owner is None:
-                    raise ValueError('No account available for shard negative control')
-                url = base.GATEWAY + f'/address/{owner}/esdt?blockNonce=999999999999'
-                started = base.utc_now()
-                body, code = self.wallet_request(url)
-                control = self.retain_wallet(-shard - 1, owner, url, started, body, code, allow_error=True)
-                error = str(control.get('error', '')).lower()
-                if control.get('code') == 'successful' or not any(word in error for word in ('block', 'nonce', 'header')):
-                    raise ValueError('Bulk wallet invalid block control not confirmed')
+            if not self.resuming:
+                config = self.get('network/config.json', base.GATEWAY + '/network/config')
+                settings = config.get('data', {}).get('config', {})
+                if settings.get('erd_chain_id') != '1' or settings.get('erd_num_shards_without_meta') != 3:
+                    raise ValueError('Expected Mainnet three-shard configuration')
+                grouped = {}
+                for collection, expected in base.SPECS.items():
+                    self.report['collections'][collection] = self.inventory(collection, expected)
+                    for row in json.loads((self.root / f'inventory/{collection}-observations.json').read_text()):
+                        shard_for(row['observedOwner'])
+                        grouped.setdefault(row['observedOwner'], []).append(row)
+                    self.save_manifest()
+                for shard in range(3):
+                    status = self.get(f'network/shard-{shard}-status.json', base.GATEWAY + f'/network/status/{shard}')['data']['status']
+                    nonce = min(status['erd_nonce'], status['erd_highest_final_nonce']) - 20
+                    if type(nonce) is not int or nonce < 1:
+                        raise ValueError('Invalid shard sample nonce')
+                    block = self.get(f'network/shard-{shard}-block.json', base.GATEWAY + f'/block/{shard}/by-nonce/{nonce}')['data']['block']
+                    if block.get('nonce') != nonce or block.get('shard') != shard or block.get('chainID') != '1' or not base.HASH.fullmatch(block.get('hash', '')) or not base.HASH.fullmatch(block.get('stateRootHash', '')):
+                        raise ValueError('Shard block identity mismatch')
+                    following = self.get(f'network/shard-{shard}-execution-confirmation.json', base.GATEWAY + f'/block/{shard}/by-nonce/{nonce + 1}')['data']['block']
+                    block['executionRootHash'] = execution_root(block, following)
+                    self.report['blocks'][str(shard)] = block
+                    self.save_manifest()
+                self.report['expectedWallets'] = len(grouped)
+                for shard in range(3):
+                    owner = next((a for a in grouped if shard_for(a) == shard), None)
+                    if owner is None:
+                        raise ValueError('No account available for shard negative control')
+                    url = base.GATEWAY + f'/address/{owner}/esdt?blockNonce=999999999999'
+                    started = base.utc_now()
+                    body, code = self.wallet_request(url)
+                    control = self.retain_wallet(-shard - 1, owner, url, started, body, code, allow_error=True)
+                    error = str(control.get('error', '')).lower()
+                    if control.get('code') == 'successful' or not any(word in error for word in ('block', 'nonce', 'header')):
+                        raise ValueError('Bulk wallet invalid block control not confirmed')
 
 
+                self.report['prepared'] = True
+                self.save_manifest()
+            else:
+                grouped = {}
+                for collection, expected in base.SPECS.items():
+                    rows = json.loads((self.root / f'inventory/{collection}-observations.json').read_text())
+                    if len(rows) != expected or len({r['nonce'] for r in rows}) != expected or any(r['collection'] != collection for r in rows):
+                        raise ValueError('Saved inventory does not reconcile')
+                    for row in rows: grouped.setdefault(row['observedOwner'], []).append(row)
+                if self.report['expectedWallets'] != len(grouped): raise ValueError('Saved wallet count differs')
+                for shard in range(3):
+                    block = json.loads((self.root / f'network/shard-{shard}-block.json').read_text())['data']['block']
+                    following = json.loads((self.root / f'network/shard-{shard}-execution-confirmation.json').read_text())['data']['block']
+                    block['executionRootHash'] = execution_root(block, following)
+                    if self.report['blocks'][str(shard)] != block: raise ValueError('Saved block differs from execution proof')
+                seen = set()
+                for result in self.report['walletResults']:
+                    owner = result['owner']
+                    if owner not in grouped or owner in seen: raise ValueError('Saved wallet result identity differs')
+                    seen.add(owner)
+                    if result['status'] == 'ownership-observed':
+                        block = self.report['blocks'][str(shard_for(owner))]
+                        url = base.GATEWAY + f'/address/{owner}/esdt?blockNonce={block["nonce"]}'
+                        sources = [x for x in self.report['sources'] if x['url'] == url]
+                        if len(sources) != 1 or sources[0]['httpStatus'] != 200: raise ValueError('Saved successful wallet response missing')
+                        response = json.loads((self.root / sources[0]['path']).read_text(), object_pairs_hook=base.unique_keys)
+                        verified.extend(verify_wallet(response, block, grouped[owner]))
+            self.report['status'] = 'capture-incomplete'
             def read_wallet(number, owner):
                 block = self.report['blocks'][str(shard_for(owner))]
                 url = base.GATEWAY + f'/address/{owner}/esdt?blockNonce={block["nonce"]}'
@@ -180,7 +220,10 @@ class OwnershipCollector(base.Collector):
                     return number, owner, url, started, None, None, str(error)
 
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                jobs = [pool.submit(read_wallet, number, owner) for number, owner in enumerate(sorted(grouped))]
+                completed = {x['owner'] for x in self.report['walletResults']}
+                pending = [(number, owner) for number, owner in enumerate(sorted(grouped)) if owner not in completed]
+                selected = pending if wallet_limit is None else pending[:wallet_limit]
+                jobs = [pool.submit(read_wallet, number, owner) for number, owner in selected]
                 for job in as_completed(jobs):
                     number, owner, url, started, body, code, error = job.result()
                     result = {'owner': owner, 'expectedNFTs': len(grouped[owner]), 'status': 'unresolved'}
@@ -198,6 +241,8 @@ class OwnershipCollector(base.Collector):
                     self.save_manifest()
                     if len(self.report['walletResults']) % 25 == 0:
                         print(json.dumps({'walletsRead': len(self.report['walletResults']), 'totalWallets': len(grouped), 'matchedNFTs': len(verified)}), flush=True)
+            if len(self.report['walletResults']) < len(grouped):
+                self.report['status'] = 'capture-paused'
             if len(verified) == sum(base.SPECS.values()) and all(w['status'] == 'ownership-observed' for w in self.report['walletResults']):
                 self.report['status'] = 'ownership-captured-with-coverage-gaps'
         except Exception as error:
@@ -216,11 +261,13 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--verify', action='store_true')
+    parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--wallet-limit', type=int, help='Read at most this many unprocessed wallets; 0 saves preparation only')
     args = parser.parse_args()
     if args.verify:
         print(json.dumps(base.verify_capture(args.directory, expected_mode='pittz-block-pinned-ownership-capture'), indent=2))
         raise SystemExit(0)
-    result = OwnershipCollector(args.directory).collect_ownership(args.workers)
+    result = OwnershipCollector(args.directory, resume=args.resume).collect_ownership(args.workers, args.wallet_limit)
     print(json.dumps({k:result.get(k) for k in ('status', 'expectedWallets', 'matchedNFTs', 'errors', 'publicationReady', 'eligibilityVerified')}, indent=2))
     if result['status'] == 'capture-incomplete':
         raise SystemExit(1)
