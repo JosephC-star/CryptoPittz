@@ -91,7 +91,10 @@ def review(responses,block,confirmation,inventory,control,account):
                            'Query provenance and ownership checkpoint integrity must be retained with these responses.']}
 
 
-def capture_queries(directory, ownership_directory, recovery_directory):
+def capture_queries(directory, ownership_directory, recovery_directory, venue="OOX"):
+    if venue not in ("OOX","XOXNO"):raise ValueError("Unsupported readonly venue")
+    contract=OOX if venue=="OOX" else "erd1qqqqqqqqqqqqqpgq6wegs2xkypfpync8mn2sa5cmpqjlvrhwz5nqgepyg8"
+    views=("getAuctionsByCollection",) if venue=="OOX" else ("getTokenItemsForSale","getTokenItemsForSaleCount","getAuctionsForTicker","getFullAuctionsForTicker")
     p=Path(ownership_directory)
     reviewer=ownership.helper('review-pittz-ownership-capture.py')
     source_review=reviewer.review(p,recovery_directory)
@@ -101,11 +104,15 @@ def capture_queries(directory, ownership_directory, recovery_directory):
     following=json.loads((p/'network/shard-2-execution-confirmation.json').read_text())['data']['block']
     ownership.execution_root(block,following)
     q=Path(directory);q.mkdir(parents=True,exist_ok=False)
-    report={'mode':'readonly-oox-collection-state-capture','status':'incomplete','publicationReady':False,
+    report={'mode':f'readonly-{venue.lower()}-collection-state-capture','status':'incomplete','publicationReady':False,
             'eligibilityVerified':False,'sourceCaptureManifestSha256':hashlib.sha256((p/'capture.json').read_bytes()).hexdigest(),'sources':[]}
     def save():(q/'query-capture.json').write_text(json.dumps(report,indent=2)+'\n')
-    requests=[(c+'-query.json',f'/vm-values/query?blockNonce={block["nonce"]}',{'scAddress':OOX,'funcName':'getAuctionsByCollection','args':[c.encode().hex()]}) for c in ownership.base.SPECS]
-    requests += [('invalid-block.json','/vm-values/query?blockNonce=999999999999',{'scAddress':OOX,'funcName':'getAuctionsByCollection','args':['PITTZ-1a4c2d'.encode().hex()]}),('contract-account.json',f'/address/{OOX}?blockNonce={block["nonce"]}',None)]
+    requests=[]
+    for collection in ownership.base.SPECS:
+        for view in views:
+            name=collection+'-query.json' if venue=='OOX' else (collection+'.json' if view=='getTokenItemsForSale' else collection+'-'+view+'.json')
+            requests.append((name,f'/vm-values/query?blockNonce={block["nonce"]}',{'scAddress':contract,'funcName':view,'args':[collection.encode().hex()]}))
+    requests += [('invalid-block.json','/vm-values/query?blockNonce=999999999999',{'scAddress':contract,'funcName':views[0],'args':['PITTZ-1a4c2d'.encode().hex()]}),('contract-account.json',f'/address/{contract}?blockNonce={block["nonce"]}',None)]
     save()
     try:
         for name,path,payload in requests:
