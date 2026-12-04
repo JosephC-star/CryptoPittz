@@ -136,3 +136,17 @@ test('Vice weighting is exactly 6/5 and rounding conserves every atom under inpu
   assert.deepEqual(amounts(odd.rows), amounts(allocate(111n, snapshot, [vice, og]).rows));
   assert.equal(odd.rows.reduce((sum, row) => sum + row.amount, 0n), 111n);
 });
+
+test('read-only source coverage blocks verified-looking rows and exposes no partial set', () => {
+  const report = run(input => { input.sourceCoverage = {schemaVersion: 1, mode: 'read-only-pittz-coverage-review', status: 'blocked-coverage'}; });
+  assert.equal(report.status, 'blocked'); assert.equal(report.rows, undefined);
+  assert.equal(report.counts.Eligible, undefined); assert.equal(report.unresolved[0].id, 'source-coverage');
+});
+test('editing coverage readiness booleans cannot authorize a coverage review', () => {
+  const report = run(input => { input.sourceCoverage = {schemaVersion: 1, mode: 'read-only-pittz-coverage-review', status: 'approved', eligibilityVerified: true, publicationReady: true}; });
+  assert.equal(report.status, 'blocked'); assert.equal(report.publicationReady, false); assert.equal(report.rows, undefined);
+});
+test('unknown coverage kinds are rejected rather than treated as legacy verified input', () => {
+  const {input, inventory} = fixture(); input.sourceCoverage = {schemaVersion: 1, mode: 'approved'};
+  assert.throws(() => reviewEligibility(input, inventory), /Unsupported source coverage/);
+});

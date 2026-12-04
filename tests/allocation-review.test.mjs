@@ -44,3 +44,8 @@ test('rendered review embeds untrusted text safely and has no outbound connectio
  const {Script}=await import('node:vm');assert.doesNotThrow(()=>new Script(html.match(/<script>([\s\S]*)<\/script>/)[1]));
  assert.throws(()=>renderAllocationReview({...report,publicationReady:true}));
 });
+
+test('a source coverage review suppresses all monetary output even with verified-looking NFTs',()=>{
+ const f=fixture();f.evidence.sourceCoverage={schemaVersion:1,mode:'read-only-pittz-coverage-review',status:'blocked-coverage',publicationReady:true};
+ const r=run(f);assert.equal(r.status,'blocked-evidence');assert.equal(r.rows,undefined);assert.equal(r.wallets,undefined);assert.equal(r.totals,undefined);assert.equal(r.publicationReady,false);
+});

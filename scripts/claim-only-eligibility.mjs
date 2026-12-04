@@ -31,6 +31,22 @@ export function reviewEligibility(input, inventory) {
       throw Error(`Incomplete reference inventory: ${collection}`);
     }
   }
+  // A captured coverage review is not an eligibility certification.
+  if (Object.hasOwn(input, 'sourceCoverage')) {
+    const coverage = input.sourceCoverage;
+    if (!coverage || coverage.schemaVersion !== 1 ||
+        coverage.mode !== 'read-only-pittz-coverage-review') {
+      throw Error('Unsupported source coverage input.');
+    }
+    return {
+      mode: 'offline-claim-only-eligibility-review', cutoff: input.cutoff,
+      status: 'blocked', publicationReady: false,
+      sourceCoverage: 'Read-only coverage review is not an eligibility certification',
+      inventorySha256: createHash('sha256').update(JSON.stringify([...reference].sort())).digest('hex'),
+      coverage: {reference: reference.size, observed: input.nfts.length}, counts: {},
+      unresolved: [{id: 'source-coverage', reason: 'History assurance, listing scope and production boundary remain unresolved'}],
+    };
+  }
   const seen = new Set(), rows = [], unresolved = [];
   for (const nft of input.nfts) {
     const id = identity(nft ?? {});
