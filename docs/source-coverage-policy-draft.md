@@ -48,7 +48,7 @@ Tests cover unknown-contract exclusion, canonical auction/custody mismatches, du
 
 ## Scoped draft result
 
-Run the combined reviewer with `--policy-profile official-index-OOX-XOXNO-v1` into a fresh output directory, then use its eligibility input and inventory in the existing allocation reviewer. Review-only remains the default. The accepted profile applies only to this zero-indexed-movement rehearsal; nonempty movement windows still require ordered event replay.
+Run the combined reviewer with `--policy-profile official-index-OOX-XOXNO-v1` into a fresh output directory, then use its eligibility input and inventory in the existing allocation reviewer. Review-only remains the default. The accepted profile supports the zero-movement path and the ordered-movement path when retained movement pages and supplemental pinned starting anchors are supplied. Nonempty legacy event captures cannot be treated as empty; see movement-window-replay.md.
 
 The real-data draft contains 6,514 qualifying Pittz across 833 wallets. All 191 contract-held Pittz are excluded: 147 with stored canonical marketplace custody records and 44 in other contracts. The report's “Listed” label refers to the stored canonical record, not a claim that an expired/future auction is currently purchasable; contract custody excludes it regardless.
 

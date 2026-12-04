@@ -169,3 +169,8 @@ test('selected profile requires exact inventory, cutoff, scope and full source r
 test('a selected source profile does not bypass missing or unverified NFT history',async()=>{
  const {input,inventory}=fixture();input.sourceCoverage=await selectedProfile(input,inventory);input.nfts[0].evidence='unverified';const r=reviewEligibility(input,inventory);assert.equal(r.status,'blocked');assert.equal(r.rows,undefined);
 });
+
+test('self-transfer does not reset continuous same-wallet ownership',()=>{
+ const report=run(input=>{input.nfts[0].events=[{timestamp:snapshot-1,before:{...holder},after:{...holder}}];});
+ assert.equal(first(report).eligible,true);assert.equal(first(report).heldSince,start);
+});
