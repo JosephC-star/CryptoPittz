@@ -110,6 +110,8 @@ class OwnershipCollector(base.Collector):
             self.report = json.loads((self.root / 'capture.json').read_text(), object_pairs_hook=base.unique_keys)
             if not self.report.get('prepared') or self.report['status'] not in ('capture-paused', 'capture-incomplete'):
                 raise ValueError('Resume requires a completed preparation checkpoint')
+            if len(self.report['walletResults']) >= self.report['expectedWallets']:
+                raise ValueError('Bulk wallet attempts are complete; use review or targeted recovery without changing this capture')
             self.request, self.wallet_request = request, wallet_request
             return
         now = int(datetime.now(timezone.utc).timestamp())

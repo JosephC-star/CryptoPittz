@@ -147,6 +147,14 @@ class WholeCaptureTests(unittest.TestCase):
             self.assertFalse((Path(d)/'recovery').exists())
             (root/'network/shard-0-block.json').write_text('{}')
             with self.assertRaises(ValueError):m.OwnershipCollector(root,resume=True)
+    def test_completed_failed_capture_is_frozen_for_recovery_binding(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'capture';r=self.run_capture(root,'missing')
+            self.assertEqual(r['status'],'capture-incomplete')
+            before=(root/'capture.json').read_bytes()
+            with self.assertRaises(ValueError):m.OwnershipCollector(root,resume=True)
+            self.assertEqual((root/'capture.json').read_bytes(),before)
     def test_missing_nft_blocks_whole_capture(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
