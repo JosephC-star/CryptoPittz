@@ -1,5 +1,6 @@
 // Single-step submission coordinator. The wallet transport is injected explicitly.
 // No CLI auto-run, private keys, background signing, or automatic retry.
+import {requireOperatorAcknowledgement} from './build-weekly-operator-review.mjs';
 import {appendJournal, readJournal, replayJournal} from './publication-receipt-journal.mjs';
 import {buildReservePublicationPlan} from './build-reserve-publication-plan.mjs';
 import {reconcilePublication, checkPublication} from './check-reserve-publication.mjs';
@@ -7,7 +8,8 @@ const busy = new Set();
 const hashOK = h => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h);
 const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 export async function submitPublicationStep({manifest, journalPath, expectedCodeHash, wallet,
-  check = () => checkPublication(manifest,{expectedCodeHash})}) {
+  check = () => checkPublication(manifest,{expectedCodeHash}),operatorPackage,operatorAcceptance}) {
+  requireOperatorAcknowledgement(manifest,{operatorPackage,operatorAcceptance,expectedCodeHash});
   if(busy.has(journalPath)) throw Error('Another publication attempt is in progress.');
   busy.add(journalPath);
   try {

@@ -4,6 +4,7 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {readFile,realpath} from 'node:fs/promises';
 import {resolve,join,extname,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {OPERATOR_SOURCE,bindOperatorPackage} from './build-weekly-operator-review.mjs';
 import {buildReservePublicationPlan} from './build-reserve-publication-plan.mjs';
 import {checkPublication,reconcilePublication} from './check-reserve-publication.mjs';
 import {appendJournal,readJournal,replayJournal} from './publication-receipt-journal.mjs';
@@ -12,14 +13,30 @@ import {reconcileSubmittedStep} from './submit-reserve-publication.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validHash=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h);
 export function createPublicationBridge({manifest,journalPath,expectedCodeHash,assets,
-  token=randomBytes(32).toString('hex'),readNonce,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
+  token=randomBytes(32).toString('hex'),operatorPackage,readNonce,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
   buildReservePublicationPlan(manifest,{distributionNow:0});
   if(!/^[a-f0-9]{64}$/.test(token))throw Error('A 32-byte session token is required.');
-  let origin,locked=false,review=null;
+  if(manifest.source?.kind===OPERATOR_SOURCE&&!operatorPackage)throw Error('This manifest requires its exact operator-review package.');
+  const operator=manifest.source?.kind===OPERATOR_SOURCE||operatorPackage?bindOperatorPackage(manifest,JSON.parse(JSON.stringify(operatorPackage)),expectedCodeHash):null;
+  const initialManifest=JSON.stringify(manifest);
+  let origin,locked=false,review=null,allocationAcceptance=null;
+  const operatorStatus=()=>operator?{reviewSha256:operator.reviewSha256,accepted:allocationAcceptance?.reviewSha256===operator.reviewSha256,counts:operator.review.counts,totals:operator.review.totals,publicationTransactions:operator.review.estimatedPublicationTransactions,notice:operator.review.notice}:undefined;
   const history=async()=>replayJournal(manifest,await readJournal(journalPath));
   const stateChoice=async()=>reconcilePublication(manifest,(await check()).state);
   const api=async(path,body)=>{
-    if(path==='/api/status')return {owner:manifest.owner,contract:manifest.contract,cycle:manifest.cycle,budgetAtomic:manifest.budgetAtomic,history:await history()};
+    if(path==='/api/status')return {owner:manifest.owner,contract:manifest.contract,cycle:manifest.cycle,budgetAtomic:manifest.budgetAtomic,history:await history(),operatorReview:operatorStatus()};
+    if(path==='/api/operator-review'){
+      if(!operator)throw Error('No bound operator package for this legacy rehearsal.');
+      return {...operator.review,reviewSha256:operator.reviewSha256,accepted:operatorStatus().accepted};
+    }
+    if(path==='/api/acknowledge-allocations'){
+      if(!operator||body.reviewSha256!==operator.reviewSha256||body.acknowledgeTestOnly!==true)throw Error('Exact allocation digest and explicit Devnet-only acknowledgement required.');
+      if(JSON.stringify(manifest)!==initialManifest)throw Error('Manifest changed; restart with a newly reviewed package.');
+      allocationAcceptance={reviewSha256:operator.reviewSha256,acknowledgeTestOnly:true};review=null;return {accepted:true,reviewSha256:operator.reviewSha256};
+    }
+    if(operator&&['/api/review','/api/retry-review','/api/prepare','/api/before-send'].includes(path)){
+      if(JSON.stringify(manifest)!==initialManifest||!operatorStatus().accepted)throw Error('Review and acknowledge this exact Devnet allocation package first.');
+    }
     if(path==='/api/retry-review'){
       const retry=await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})});
       review={ticket:randomBytes(32).toString('hex'),call:retry.call,nonce:retry.nonce,retry:true,created:Date.now(),prepared:false,sendGranted:false};
@@ -76,7 +93,7 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
         locked=true;
         try{
           let bytes='';for await(const chunk of req){bytes+=chunk;if(Buffer.byteLength(bytes)>4096)throw Error('Request too large.');}
-          const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash'].includes(k)))throw Error('Unexpected request fields.');
+          const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly'].includes(k)))throw Error('Unexpected request fields.');
           return respond(200,await api(path,body));
         }finally{locked=false;}
       }
@@ -95,11 +112,12 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
   }};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const [manifestPath,journalPath,expectedCodeHash,assets='dist-publisher',port='4317']=process.argv.slice(2);
-  if(!manifestPath||!journalPath||!expectedCodeHash||!/^\d+$/.test(port))throw Error('Usage: node scripts/publication-bridge-server.mjs MANIFEST JOURNAL VERIFIED_CODE_HASH [ASSETS_DIR] [PORT]');
+  const [manifestPath,journalPath,expectedCodeHash,assets='dist-publisher',port='4317',operatorPath]=process.argv.slice(2);
+  if(!manifestPath||!journalPath||!expectedCodeHash||!/^\d+$/.test(port))throw Error('Usage: node scripts/publication-bridge-server.mjs MANIFEST JOURNAL VERIFIED_CODE_HASH [ASSETS_DIR] [PORT] [OPERATOR_PACKAGE]');
   const manifest=JSON.parse(await readFile(manifestPath,'utf8'));
   if(resolve(journalPath).startsWith(resolve(assets)+sep))throw Error('Journal must be outside served assets.');
-  const bridge=createPublicationBridge({manifest,journalPath:resolve(journalPath),expectedCodeHash,assets:resolve(assets)});
+  const operatorPackage=operatorPath?JSON.parse(await readFile(operatorPath,'utf8')):undefined;
+  const bridge=createPublicationBridge({manifest,journalPath:resolve(journalPath),expectedCodeHash,assets:resolve(assets),operatorPackage});
   const origin=await bridge.listen(Number(port));
   console.log('Open locally (keep this session URL private): '+origin+'/#session='+bridge.token);
 }

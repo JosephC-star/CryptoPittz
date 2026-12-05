@@ -68,3 +68,27 @@ test('reads and checks identity twice, detects changing state, and fails on VM e
   await assert.rejects(()=>checkPublication(m,{expectedCodeHash:'pinned',read:changing}),/State changed/);
   await assert.rejects(()=>checkPublication(m,{expectedCodeHash:'pinned',read:reader({fail:true})}),/VM query failed/);
 });
+
+test('wallet reconciliation uses at most four concurrent reads, preserves order and drains failures',async()=>{
+ const fixture=JSON.parse(await readFile(new URL('../public/staking-preview/claim-fixture.json',import.meta.url))),{decodeAddress}=await import('../scripts/prepare-devnet-claim.mjs');
+ const many={...m,budgetAtomic:'36',allocations:fixture.wallets.slice(0,8).map((r,i)=>({wallet:r.wallet,amountAtomic:String(i+1)}))};
+ const plan=buildReservePublicationPlan(many,{distributionNow:0}),ordered=JSON.parse(plan.manifestCanonicalJson).allocations,map=new Map(ordered.map((r,i)=>[decodeAddress(r.wallet).toString('hex'),{amount:r.amountAtomic,i}]));
+ const encode=n=>{if(n===false||n==='0')return '';if(n===true)return 'AQ==';let h=BigInt(n).toString(16);return Buffer.from(h.padStart(h.length+h.length%2,'0'),'hex').toString('base64');};
+ let active=0,peak=0,allocationCalls=0,fail=false;
+ const read=async(url,body)=>{
+  if(url.endsWith('/config'))return {data:{config:{erd_chain_id:'D'}}};
+  if(url.includes('/accounts/'))return {ownerAddress:m.owner,codeHash:'pinned'};
+  if(url.includes('/tokens/'))return {identifier:m.token,decimals:6};
+  let value;
+  if(body.funcName==='getRewardToken')value=Buffer.from(m.token).toString('base64');
+  else if(body.funcName==='getTeamWallet')value=decodeAddress(m.team).toString('base64');
+  else if(body.funcName==='getManifest')value=Buffer.from(plan.manifestSha256,'hex').toString('base64');
+  else if(body.funcName==='getAllocation'){
+   const row=map.get(body.args[1]);active++;allocationCalls++;peak=Math.max(peak,active);
+   try{await new Promise(ok=>setTimeout(ok,fail?(row.i===0?1:15):(8-row.i)));if(fail&&row.i===0)throw Error('wallet read unavailable');value=encode(row.amount);}finally{active--;}
+  }else value=encode(({getDistributionTime:String(m.opens),isPaused:false,isReserveFunded:true,getNextWeek:'3',getScheduledBudget:'36',getReserve:'0',getNextPittzOpens:'0',getBudget:'36',getAllocated:'36',isSealed:true,isClosed:false,isCanceled:false,getOpens:String(m.opens),getDeadline:String(m.deadline)})[body.funcName]);
+  return {code:'successful',data:{data:{returnCode:'ok',returnData:[value]}}};
+ };
+ const result=await checkPublication(many,{expectedCodeHash:'pinned',read});assert.equal(peak,4);assert.deepEqual(result.state.allocations,ordered.map(r=>r.amountAtomic));assert.equal(allocationCalls,16);
+ fail=true;allocationCalls=0;await assert.rejects(()=>checkPublication(many,{expectedCodeHash:'pinned',read}),/wallet read unavailable/);assert.equal(active,0);assert.equal(allocationCalls,4);
+});

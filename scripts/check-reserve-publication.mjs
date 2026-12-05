@@ -81,8 +81,17 @@ export async function checkPublication(manifest, {expectedCodeHash, read = reque
       ['budget','getBudget',[c]], ['allocated','getAllocated',[c]], ['sealed','isSealed',[c],'bool'], ['closed','isClosed',[c],'bool'], ['canceled','isCanceled',[c],'bool'],
     ]) s[key] = await vm(name,args,type);
     if (s.budget !== '0') {s.manifest = await vm('getManifest',[c],'hex32'); s.opens = await vm('getOpens',[c]); s.deadline = await vm('getDeadline',[c]);}
-    s.allocations = [];
-    for (const row of [...manifest.allocations].sort((a,b)=>a.wallet < b.wallet ? -1 : 1)) s.allocations.push(await vm('getAllocation',[c,decodeAddress(row.wallet).toString('hex')]));
+    // Bound independent read-only wallet queries while retaining manifest order.
+    const rows=[...manifest.allocations].sort((a,b)=>a.wallet < b.wallet ? -1 : 1);
+    s.allocations=new Array(rows.length);let next=0,failed=false;
+    const workers=Array.from({length:Math.min(4,rows.length)},async()=>{
+      while(!failed){const i=next++;if(i>=rows.length)return;
+        try{s.allocations[i]=await vm('getAllocation',[c,decodeAddress(rows[i].wallet).toString('hex')]);}
+        catch(error){failed=true;throw error;}
+      }
+    });
+    const settled=await Promise.allSettled(workers),error=settled.find(r=>r.status==='rejected');
+    if(error)throw error.reason;
     return s;
   };
   await identity(); const a = await snapshot(); const b = await snapshot(); await identity();

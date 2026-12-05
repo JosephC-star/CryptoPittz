@@ -33,7 +33,7 @@ export function buildReservePublicationPlan(input, {distributionNow} = {}) {
   if (![input.opens, input.deadline, distributionNow].every(n => Number.isSafeInteger(n) && n >= 0) ||
       input.opens <= distributionNow || input.deadline <= input.opens || input.deadline - input.opens > MAX_WINDOW) throw Error('Invalid future distribution-time claim window.');
   keys(input.source, ['kind', 'sha256'], 'source reference');
-  if (!['mock', 'replayed-evidence'].includes(input.source.kind) || !/^[a-f0-9]{64}$/.test(input.source.sha256)) throw Error('Evidence reference required; it is not an eligibility certification.');
+  if (!['mock', 'replayed-evidence', 'operator-reviewed-evidence'].includes(input.source.kind) || !/^[a-f0-9]{64}$/.test(input.source.sha256)) throw Error('Evidence reference required; it is not an eligibility certification.');
   if (!Array.isArray(input.allocations) || !input.allocations.length) throw Error('Empty eligibility requires an explicit policy; this contract cannot seal an empty cycle.');
   const seen = new Set(); let total = 0n;
   const allocations = input.allocations.map(row => {
