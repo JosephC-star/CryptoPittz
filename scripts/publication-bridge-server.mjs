@@ -1,4 +1,5 @@
 // Local-only Devnet journal bridge. No private keys or wallet signatures are accepted.
+import {createSettlementController} from './settlement-controller.mjs';
 import {createServer} from 'node:http';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {readFile,realpath} from 'node:fs/promises';
@@ -13,7 +14,7 @@ import {reconcileSubmittedStep} from './submit-reserve-publication.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validHash=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h);
 export function createPublicationBridge({manifest,journalPath,expectedCodeHash,assets,
-  token=randomBytes(32).toString('hex'),operatorPackage,readNonce,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
+  token=randomBytes(32).toString('hex'),operatorPackage,readNonce,settlementCheck,settlementRead,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
   buildReservePublicationPlan(manifest,{distributionNow:0});
   if(!/^[a-f0-9]{64}$/.test(token))throw Error('A 32-byte session token is required.');
   if(manifest.source?.kind===OPERATOR_SOURCE&&!operatorPackage)throw Error('This manifest requires its exact operator-review package.');
@@ -22,9 +23,11 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
   let origin,locked=false,review=null,allocationAcceptance=null;
   const operatorStatus=()=>operator?{reviewSha256:operator.reviewSha256,accepted:allocationAcceptance?.reviewSha256===operator.reviewSha256,counts:operator.review.counts,totals:operator.review.totals,publicationTransactions:operator.review.estimatedPublicationTransactions,notice:operator.review.notice}:undefined;
   const history=async()=>replayJournal(manifest,await readJournal(journalPath));
+  const settlement=createSettlementController({manifest,journalPath:journalPath+'.settlement.jsonl',expectedCodeHash,publicationHistory:history,...(settlementCheck?{check:settlementCheck}:{}),...(settlementRead?{read:settlementRead}:{})});
   const stateChoice=async()=>reconcilePublication(manifest,(await check()).state);
   const api=async(path,body)=>{
-    if(path==='/api/status')return {owner:manifest.owner,contract:manifest.contract,cycle:manifest.cycle,budgetAtomic:manifest.budgetAtomic,history:await history(),operatorReview:operatorStatus()};
+    if(path.startsWith('/api/settlement/'))return settlement(path.slice('/api/settlement'.length),body);
+    if(path==='/api/status')return {owner:manifest.owner,contract:manifest.contract,cycle:manifest.cycle,budgetAtomic:manifest.budgetAtomic,history:await history(),settlement:await settlement('/status',{}),operatorReview:operatorStatus()};
     if(path==='/api/operator-review'){
       if(!operator)throw Error('No bound operator package for this legacy rehearsal.');
       return {...operator.review,reviewSha256:operator.reviewSha256,accepted:operatorStatus().accepted};

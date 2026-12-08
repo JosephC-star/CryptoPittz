@@ -8,12 +8,13 @@ import {addressHex,buildTransaction,checkTransaction,getJson} from '../bonez-swa
 import {guardianForAccount,withGuardian} from '../bonez-swap/guarded.js';
 const API='https://devnet-api.multiversx.com', GATEWAY='https://devnet-gateway.multiversx.com';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-export function createPublicationWallet({owner,contract,gasLimit=60000000}) {
+export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication'}) {
   if(!Number.isSafeInteger(gasLimit)||gasLimit<=0||gasLimit>60000000) throw Error('Invalid publication gas cap.');
+  if(!['publication','settlement'].includes(operation))throw Error('Unsupported operator mode.');
   addressHex(owner);addressHex(contract);
   function context(call) {
     if(getAccount().address!==owner || getNetworkConfig().network.chainId!=='D') throw Error('Connect the reviewed owner on Devnet.');
-    if(call.sender!==owner||call.receiver!==contract||call.chainID!=='D'||call.value!=='0'||! /^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data)) throw Error('Unsupported publication call.');
+    if(call.sender!==owner||call.receiver!==contract||call.chainID!=='D'||call.value!=='0'||!(operation==='settlement'?/^expireCycle@(?:[0-9a-f]{2}){1,8}$/.test(call.data)&&BigInt('0x'+call.data.split('@')[1])>0n:/^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data))) throw Error('Unsupported publication call.');
   }
   async function inspect(call) {
     context(call);
