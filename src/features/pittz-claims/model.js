@@ -1,4 +1,5 @@
 export const CONTRACT = 'erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0';
+export const EXPECTED_CODE_HASH = 'o577Ah49DBb/zVB6D3H/IGVwB6loRTg9egNJrjBuiI8=';
 export const TOKEN = 'PITTZTEST-db8f43';
 export const API = 'https://devnet-api.multiversx.com';
 export const GATEWAY = 'https://devnet-gateway.multiversx.com';
@@ -9,7 +10,8 @@ export const integerHex = value => {
   return hex.padStart(hex.length + hex.length % 2, '0');
 };
 export const decodeInteger = value => {
-  const bytes = atob(value || '');
+  if(typeof value!=='string'||! /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value))throw Error('Invalid contract integer.');
+  const bytes = atob(value);if(btoa(bytes)!==value)throw Error('Noncanonical contract response.');
   return bytes ? BigInt('0x' + Array.from(bytes, c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')) : 0n;
 };
 export const formatTokens = value => {
@@ -117,4 +119,11 @@ export async function readSelectedCycle(walletHex, {request = jsonRequest, query
 export function calendarSeconds(state, distributionSeconds) {
   // While paused, the eventual wall-clock opening cannot be predicted.
   return state.paused ? null : BigInt(distributionSeconds) + state.pausedSeconds;
+}
+
+export async function checkClaimDeployment(request=jsonRequest){
+  const [network,account,token]=await Promise.all([
+    request(GATEWAY+'/network/config'),request(API+'/accounts/'+CONTRACT),request(API+'/tokens/'+TOKEN)
+  ]);
+  if(network.data?.config?.erd_chain_id!=='D'||account.address!==CONTRACT||account.ownerAddress!==PUBLISHER||account.codeHash!==EXPECTED_CODE_HASH||token.identifier!==TOKEN||token.decimals!==6)throw Error('The Devnet reward deployment could not be verified. Claims are unavailable.');
 }

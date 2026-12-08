@@ -102,7 +102,7 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
       }
       if(req.method!=='GET'||!assets)return respond(404,{error:'Not found.'});
       const root=await realpath(assets),relative=path==='/'?'publisher-devnet.html':decodeURIComponent(path).slice(1);
-      if(relative!=='publisher-devnet.html'&&!relative.startsWith('assets/'))return respond(404,{error:'Not found.'});
+      if(!['publisher-devnet.html','claims-devnet.html'].includes(relative)&&!relative.startsWith('assets/'))return respond(404,{error:'Not found.'});
       const file=await realpath(resolve(root,relative));
       if(!file.startsWith(root+sep))return respond(403,{error:'Invalid asset path.'});
       const content=await readFile(file),type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml'}[extname(file)]||'application/octet-stream';

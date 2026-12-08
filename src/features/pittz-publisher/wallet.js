@@ -10,11 +10,14 @@ const API='https://devnet-api.multiversx.com', GATEWAY='https://devnet-gateway.m
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication'}) {
   if(!Number.isSafeInteger(gasLimit)||gasLimit<=0||gasLimit>60000000) throw Error('Invalid publication gas cap.');
-  if(!['publication','settlement'].includes(operation))throw Error('Unsupported operator mode.');
+  if(!['publication','settlement','claim'].includes(operation))throw Error('Unsupported operator mode.');
   addressHex(owner);addressHex(contract);
   function context(call) {
-    if(getAccount().address!==owner || getNetworkConfig().network.chainId!=='D') throw Error('Connect the reviewed owner on Devnet.');
-    if(call.sender!==owner||call.receiver!==contract||call.chainID!=='D'||call.value!=='0'||!(operation==='settlement'?/^expireCycle@(?:[0-9a-f]{2}){1,8}$/.test(call.data)&&BigInt('0x'+call.data.split('@')[1])>0n:/^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data))) throw Error('Unsupported publication call.');
+    if(getAccount().address!==owner || getNetworkConfig().network.chainId!=='D') throw Error(operation==='claim'?'Connect the reviewed claimant wallet on Devnet.':'Connect the reviewed owner on Devnet.');
+    const endpoint=operation==='claim'?'claim':'expireCycle';
+    const supported=operation==='publication'?/^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data):
+      new RegExp('^'+endpoint+'@(?:[0-9a-f]{2}){1,8}$').test(call.data)&&BigInt('0x'+call.data.split('@')[1])>0n;
+    if(call.sender!==owner||call.receiver!==contract||call.chainID!=='D'||call.value!=='0'||!supported) throw Error('Unsupported operator call.');
   }
   async function inspect(call) {
     context(call);
@@ -29,7 +32,7 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
     const payload={...tx.toSendable(),signature:'0'.repeat(128),...(tx.options&2?{guardianSignature:'0'.repeat(128)}:{})};
     const response=await fetch(GATEWAY+'/transaction/cost',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
     const result=await response.json();
-    if(!response.ok||result.code!=='successful'||result.error||result.data?.returnMessage||!Number.isSafeInteger(result.data?.txGasUnits)||result.data.txGasUnits>Number(tx.gasLimit)) throw Error('Publication simulation failed.');
+    if(!response.ok||result.code!=='successful'||result.error||result.data?.returnMessage||!Number.isSafeInteger(result.data?.txGasUnits)||result.data.txGasUnits>Number(tx.gasLimit)) throw Error(operation==='claim'?'Claim simulation failed.':'Publication simulation failed.');
   }
   const reviews=new WeakSet();
   function known(review) {if(!reviews.has(review)||Date.now()-review.created>180000) throw Error('Publication review is invalid or expired.');}
