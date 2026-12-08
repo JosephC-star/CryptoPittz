@@ -1,0 +1,70 @@
+# Larger Devnet publishing rehearsal
+
+This prepares the retained retrospective 833-wallet review for a **different deployment** of the exact already-tested weekly Devnet contract. It does not modify the original Cycle 3, the holder page's current deployment, the website, LP behavior, production policy or any live BONEZ funding.
+
+## Concrete setup
+
+- Owner: `erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n`.
+- Fixed team: `erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6`.
+- Devnet chain `D`; six-decimal `PITTZTEST-db8f43`.
+- Proposed test schedule: 50 PITTZTEST for each of two cycles, funded once with **100 PITTZTEST**. The second scheduled amount leaves room for another weekly rehearsal instead of exhausting the schedule after the first publication. This is test funding, not an approved production budget.
+- First cycle ID 1, schedule week 1. Opening/deadline remain unset until deployment and funding are verified. Binding requires at least three hours of publication lead time; this is a buffer, not a benchmarked completion guarantee.
+- The saved December 4 source review contains 833 positive recipients and 6,514 qualifying Pittz. It is retrospective data for a publishing/size rehearsal, not a newly captured eligibility snapshot or a current production entitlement list. It does not redirect allocations to test accounts we control.
+- First publication: 17 allocation batches plus create and seal = 19 separate approvals. Deployment plus schedule and funding add **three one-time setup approvals**: 22 before the first publication is complete. Settlement requires a separate approval after the deadline.
+
+The pinned WASM is 11,925 bytes, SHA-256 `1c50b2bad200a32474571a60d5221c86a87c50398bdd9a453d37961948fc4a2e`. Its deployed code hash is `o577Ah49DBb/zVB6D3H/IGVwB6loRTg9egNJrjBuiI8=` (BLAKE2b-256, a different digest from file SHA-256). Recovery checks both pinned values and deployment metadata; it does not trust a downloaded file merely because it has a familiar name. No Rust toolchain or contract source change is needed to reuse these exact bytes. This is byte reuse, not a fresh source rebuild.
+
+## Prepare the bundle
+
+Recover the saved operator review from the retained weekly operator checkpoint. Keep generated setup/runtime files outside served assets and separate from the original Cycle 3 journal.
+
+```sh
+node scripts/recover-rehearsal-wasm.mjs NEW_WASM_FILE
+node scripts/build-large-rehearsal.mjs SAVED_OPERATOR_REVIEW NEW_WASM_FILE NEW_SETUP_FOLDER
+```
+
+The fresh output folder contains the bytecode, `deployment-only.abi.json`, source review, setup plan and file checksums. The ABI is an explicitly scoped **deployment/setup interface**, containing the known constructor and append/fund endpoints; it is not represented as a complete compiler-generated ABI. Code/plan digests and public arguments are review references, never signing authorization.
+
+## Deploy through xPortal
+
+Use the official **Devnet** Explorer smart-contract utility, connect the configured owner and load the setup ABI and pinned WASM. Constructor inputs are the PITTZTEST token ID and fixed team address above. Metadata must be **readable, not upgradeable, not payable, and not payable by a smart contract**. Use a current gas simulation and review the actual deployment/fee request before approving in xPortal. No seed phrase, password, PEM or private key is needed by these preparation scripts.
+
+Wait for the successful deployment receipt and record its new address/hash. Do not enter the original Cycle 3 contract address. A claimed deployment address is verified live before the setup handoff progresses:
+
+```sh
+node scripts/check-large-rehearsal.mjs NEW_SETUP_FOLDER/setup-plan.json NEW_CONTRACT
+```
+
+The checker reads identity and setup state twice and returns only the next unsigned candidate call:
+
+| Verified state | Next owner action |
+| --- | --- |
+| Empty schedule, no reserve or Cycle 1 | Review `appendSchedule` with two `50000000` atomic-unit budgets |
+| Exact schedule, not yet funded, sufficient owner test tokens | Review a nonce-zero PITTZTEST payment of `100000000` atoms to `fundReserve` |
+| Exact full reserve, next week 1, unused Cycle 1 | Choose the test opening/deadline and bind the allocation package |
+| Partial/mismatched/consumed schedule, wrong identity, pause or insufficient funding | Investigate; no candidate call is offered |
+
+Setup signing is performed in the Explorer in this iteration, **not** by the publisher's endpoint allowlist. The checker never signs, simulates, broadcasts, automatically repeats or resets a setup transaction. Preserve each hash and inspect its successful receipt/results; if an approval outcome is unknown, recover that receipt before another attempt. Re-run the read-only checker after confirmation instead of blindly clicking the same endpoint again.
+
+## Bind the publication package
+
+Once setup reports ready, select explicit test timestamps (Unix seconds in the contract's distribution clock). The binder rereads the fresh funded setup, validates the source package and exact WASM, and emits a new operator package plus manifest:
+
+```sh
+node scripts/bind-large-rehearsal.mjs NEW_SETUP_FOLDER NEW_CONTRACT \
+  OPENS_SECONDS DEADLINE_SECONDS NEW_CONFIGURED_FOLDER
+npx vite build --config vite.publisher.config.js
+node scripts/publication-bridge-server.mjs NEW_CONFIGURED_FOLDER/devnet-manifest.json \
+  NEW_PRIVATE_RUNTIME/journal.jsonl 'o577Ah49DBb/zVB6D3H/IGVwB6loRTg9egNJrjBuiI8=' \
+  dist-publisher 4318 NEW_CONFIGURED_FOLDER/operator-review.json
+```
+
+Create the new private runtime directory first. Port 4318 keeps the original 4317 rehearsal separate. The original Cycle 3 holder page remains bound to its current contract, and its link is labeled accordingly when viewing another deployment. Changing the holder page to a different verified deployment is a separate step; this bundle does not silently switch it.
+
+Review and acknowledge the exact allocation package before the existing per-transaction publisher flow. Time each step and record actual gas/fees, receipt hashes, any response-loss recovery and final wallet/aggregate checks. Full live performance for 833 wallets remains **unmeasured** until this deployment is funded and the rehearsal runs; no new duration or fee claim is made by preparing this bundle.
+
+## Validation and boundaries
+
+Tests cover setup identity and metadata mismatch, Mainnet/real-token rejection, exact schedule/payment encoding, partial/consumed/funded state, insufficient owner tokens, duplicate-setup prevention via state checks, pinned bytecode rejection and stable double reads. The retained 833-wallet review and exact recovered WASM also pass a synthetic funded-state binding integration check, producing the expected 19 publication calls without saving or signing a fabricated deployment manifest.
+
+No fresh contract address, opening/deadline, deployment transaction, test-token transfer or signature has been generated by the offline preparation. The original December 10 Cycle 3 test is preserved. Production reward units/rates, approved budget table, launch date and release review remain separate.
