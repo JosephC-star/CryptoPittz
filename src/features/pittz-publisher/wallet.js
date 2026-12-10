@@ -6,21 +6,24 @@ import {getAccountProvider} from '@multiversx/sdk-dapp/out/providers/helpers/acc
 import {TransactionManager} from '@multiversx/sdk-dapp/out/managers/TransactionManager/TransactionManager';
 import {addressHex,buildTransaction,checkTransaction,getJson} from '../bonez-swap/transactions.js';
 import {guardianForAccount,withGuardian} from '../bonez-swap/guarded.js';
+import {validateDeploymentCall} from './deployment-policy.js';
 const API='https://devnet-api.multiversx.com', GATEWAY='https://devnet-gateway.multiversx.com';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication'}) {
+export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication',deploymentData}) {
   if(!Number.isSafeInteger(gasLimit)||gasLimit<=0||gasLimit>60000000) throw Error('Invalid publication gas cap.');
-  if(!['publication','settlement','claim'].includes(operation))throw Error('Unsupported operator mode.');
+  if(!['publication','settlement','claim','deployment'].includes(operation))throw Error('Unsupported operator mode.');
   addressHex(owner);addressHex(contract);
+  if(operation==='deployment'&&typeof deploymentData!=='string')throw Error('Pinned deployment data required.');
   function context(call) {
     if(getAccount().address!==owner || getNetworkConfig().network.chainId!=='D') throw Error(operation==='claim'?'Connect the reviewed claimant wallet on Devnet.':'Connect the reviewed owner on Devnet.');
     const endpoint=operation==='claim'?'claim':'expireCycle';
-    const supported=operation==='publication'?/^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data):
+    const supported=operation==='deployment'?call.data===deploymentData:operation==='publication'?/^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data):
       new RegExp('^'+endpoint+'@(?:[0-9a-f]{2}){1,8}$').test(call.data)&&BigInt('0x'+call.data.split('@')[1])>0n;
     if(call.sender!==owner||call.receiver!==contract||call.chainID!=='D'||call.value!=='0'||!supported) throw Error('Unsupported operator call.');
   }
   async function inspect(call) {
     context(call);
+    if(operation==='deployment')await validateDeploymentCall(call);
     const account=await getJson(API+'/accounts/'+owner+'?withGuardianInfo=true');
     if(!Number.isSafeInteger(account.nonce)||account.nonce<0) throw Error('Invalid owner nonce.');
     const guardian=guardianForAccount(account,addressHex);

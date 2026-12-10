@@ -27,7 +27,20 @@ The fresh output folder contains the bytecode, `deployment-only.abi.json`, sourc
 
 ## Deploy through xPortal
 
-Use the official **Devnet** Explorer smart-contract utility, connect the configured owner and load the setup ABI and pinned WASM. Constructor inputs are the PITTZTEST token ID and fixed team address above. Metadata must be **readable, not upgradeable, not payable, and not payable by a smart contract**. Use a current gas simulation and review the actual deployment/fee request before approving in xPortal. No seed phrase, password, PEM or private key is needed by these preparation scripts.
+The inspected Explorer utility defaults to upgradeable and payable-by-contract metadata (`0504`) and does not expose those controls. Do not use that deployment form for this pinned rehearsal. Use the separate localhost deployment page, which validates the WASM and exact zero-value `0400` payload independently in Node and the browser.
+
+```sh
+npx vite build --config vite.publisher.config.js
+node scripts/deployment-bridge-server.mjs NEW_SETUP_FOLDER
+```
+
+`NEW_SETUP_FOLDER` is the extracted rehearsal folder containing `setup-plan.json`, `operator-review.json` and `pittz-claims-weekly-devnet.wasm`. Quote the path if it contains spaces. The default journal is `publisher-runtime/large-deployment.jsonl`, outside served assets. Port 4319 leaves the original operator untouched. Open the private session URL printed in the terminal in Chrome.
+
+Review and acknowledge the settings, connect the owner, select **Review deployment**, then **Approve deployment in xPortal**. Review simulates the exact transaction, verifies the current owner nonce against two sources, and displays the predicted new address. Reconcile after submission. Success requires a matching receipt, deployment hash, pinned code, all four metadata flags, constructor views and empty fresh setup state. Deployment alone does not append a schedule or fund the reserve.
+
+If signing is canceled or the response is lost, preserve the journal. Record a recovered hash and reconcile; a same-nonce retry is available only while the original nonce remains unchanged and no hash is recorded. The page never automatically signs or retries. A failed receipt stays blocked for inspection. A restarted server requires acknowledgement again but can reconcile a recorded deployment without signing. Never delete the journal to work around a block.
+
+The base gas cap is 60 million units, subject to successful live simulation; guarded accounts include the existing guardian allowance. If simulation or an identity read is unavailable, approval stays blocked. No private keys are accepted by this server.
 
 Wait for the successful deployment receipt and record its new address/hash. Do not enter the original Cycle 3 contract address. A claimed deployment address is verified live before the setup handoff progresses:
 
@@ -44,7 +57,7 @@ The checker reads identity and setup state twice and returns only the next unsig
 | Exact full reserve, next week 1, unused Cycle 1 | Choose the test opening/deadline and bind the allocation package |
 | Partial/mismatched/consumed schedule, wrong identity, pause or insufficient funding | Investigate; no candidate call is offered |
 
-Setup signing is performed in the Explorer in this iteration, **not** by the publisher's endpoint allowlist. The checker never signs, simulates, broadcasts, automatically repeats or resets a setup transaction. Preserve each hash and inspect its successful receipt/results; if an approval outcome is unknown, recover that receipt before another attempt. Re-run the read-only checker after confirmation instead of blindly clicking the same endpoint again.
+Schedule and reserve setup signing is performed in the Explorer in this iteration, **not** by the publisher's endpoint allowlist. The checker never signs, simulates, broadcasts, automatically repeats or resets a setup transaction. Preserve each hash and inspect its successful receipt/results; if an approval outcome is unknown, recover that receipt before another attempt. Re-run the read-only checker after confirmation instead of blindly clicking the same endpoint again.
 
 ## Bind the publication package
 
