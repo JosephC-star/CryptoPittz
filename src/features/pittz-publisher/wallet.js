@@ -6,6 +6,7 @@ import {getAccountProvider} from '@multiversx/sdk-dapp/out/providers/helpers/acc
 import {TransactionManager} from '@multiversx/sdk-dapp/out/managers/TransactionManager/TransactionManager';
 import {addressHex,buildTransaction,checkTransaction,getJson} from '../bonez-swap/transactions.js';
 import {guardianForAccount,withGuardian} from '../bonez-swap/guarded.js';
+import {estimateDeploymentGas} from './deployment-gas.js';
 import {validateDeploymentCall} from './deployment-policy.js';
 const API='https://devnet-api.multiversx.com', GATEWAY='https://devnet-gateway.multiversx.com';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -24,7 +25,9 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
   async function inspect(call) {
     context(call);
     if(operation==='deployment')await validateDeploymentCall(call);
-    const account=await getJson(API+'/accounts/'+owner+'?withGuardianInfo=true');
+    let account;
+    try{account=await getJson(API+'/accounts/'+owner+'?withGuardianInfo=true');}
+    catch(e){if(operation==='deployment')throw Error('Devnet wallet account lookup failed. Review stopped before signing: '+e.message);throw e;}
     if(!Number.isSafeInteger(account.nonce)||account.nonce<0) throw Error('Invalid owner nonce.');
     const guardian=guardianForAccount(account,addressHex);
     const spec=withGuardian({...call,gasLimit,gasPrice:1000000000,version:1},guardian);
@@ -32,6 +35,7 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
     return {account,spec};
   }
   async function simulate(tx) {
+    if(operation==='deployment')return estimateDeploymentGas(tx);
     const payload={...tx.toSendable(),signature:'0'.repeat(128),...(tx.options&2?{guardianSignature:'0'.repeat(128)}:{})};
     const response=await fetch(GATEWAY+'/transaction/cost',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
     const result=await response.json();
