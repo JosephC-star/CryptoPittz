@@ -2,18 +2,18 @@
 export function createPublisherClient({request,wallet,stopStore}) {
   let review=null,busy=false;
   return {
-    async review(){
+    async review(options={}){
       if(busy||stopStore.getItem('attempt'))throw Error('An earlier attempt needs reconciliation.');
-      const remote=await request('/api/review',{});
+      const remote=await request('/api/review',options);
       if(!remote.call){review=null;return remote;}
-      const local=await wallet.review(remote.call);
+      const local=await wallet.review(remote.call,remote);
       if(remote.expectedNonce!==undefined&&local.nonce!==remote.expectedNonce)throw Error('Wallet nonce changed. Review again before signing.');
       review={...remote,local};return {...remote,nonce:local.nonce,spec:local.spec};
     },
-    async reviewRetry(){
+    async reviewRetry(options={}){
       if(busy)throw Error('Wait for the current attempt.');
       busy=true;review=null;try{
-        const remote=await request('/api/retry-review',{}),local=await wallet.review(remote.call);
+        const remote=await request('/api/retry-review',options),local=await wallet.review(remote.call,remote);
         if(local.nonce!==remote.expectedNonce)throw Error('Wallet nonce changed. Recover the original receipt instead.');
         review={...remote,local};return {...remote,nonce:local.nonce,spec:local.spec,retry:true};
       }finally{busy=false;}

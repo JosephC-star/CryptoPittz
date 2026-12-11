@@ -45,7 +45,7 @@ export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=r
         if(exclusive)locked=true;
         try{
           let bytes='';for await(const chunk of req){bytes+=chunk;if(Buffer.byteLength(bytes)>4096)throw Error('Request too large.');}
-          const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly','opens','deadline','page','search'].includes(k)))throw Error('Unexpected request fields.');
+          const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly','opens','deadline','page','search','estimateMode','acknowledgeHistorical'].includes(k)))throw Error('Unexpected request fields.');
           return respond(200,await api(path,body));
         }finally{if(exclusive)locked=false;}
       }

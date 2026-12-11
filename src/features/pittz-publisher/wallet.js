@@ -5,16 +5,18 @@ import {getNetworkConfig} from '@multiversx/sdk-dapp/out/methods/network/getNetw
 import {getAccountProvider} from '@multiversx/sdk-dapp/out/providers/helpers/accountProvider';
 import {TransactionManager} from '@multiversx/sdk-dapp/out/managers/TransactionManager/TransactionManager';
 import {addressHex,buildTransaction,checkTransaction,getJson} from '../bonez-swap/transactions.js';
-import {guardianForAccount,withGuardian} from '../bonez-swap/guarded.js';
+import {guardianForAccount,withGuardian,GUARDIAN_GAS} from '../bonez-swap/guarded.js';
+import {verifyHistoricalDeployment,validateHistoricalProof} from './historical-deployment.js';
 import {validateSetupCall} from './setup-policy.js';
 import {estimateDeploymentGas} from './deployment-gas.js';
 import {validateDeploymentCall} from './deployment-policy.js';
 const API='https://devnet-api.multiversx.com', GATEWAY='https://devnet-gateway.multiversx.com';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication',deploymentData,setupConfig}) {
+export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication',deploymentData,setupConfig,deploymentFallback}) {
   if(!Number.isSafeInteger(gasLimit)||gasLimit<=0||gasLimit>60000000) throw Error('Invalid publication gas cap.');
   if(!['publication','settlement','claim','deployment','setup'].includes(operation))throw Error('Unsupported operator mode.');
   addressHex(owner);addressHex(contract);
+  if(deploymentFallback){if(operation!=='deployment'||gasLimit!==60000000)throw Error('Historical fallback is limited to the pinned Devnet deployment and fee cap.');validateHistoricalProof(deploymentFallback);}
   if(operation==='deployment'&&typeof deploymentData!=='string')throw Error('Pinned deployment data required.');
   function context(call) {
     if(getAccount().address!==owner || getNetworkConfig().network.chainId!=='D') throw Error(operation==='claim'?'Connect the reviewed claimant wallet on Devnet.':'Connect the reviewed owner on Devnet.');
@@ -31,7 +33,7 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
     catch(e){if(['deployment','setup'].includes(operation))throw Error('Devnet wallet account lookup failed. Review stopped before signing: '+e.message);throw e;}
     if(!Number.isSafeInteger(account.nonce)||account.nonce<0) throw Error('Invalid owner nonce.');
     const guardian=guardianForAccount(account,addressHex);
-    const spec=withGuardian({...call,gasLimit,gasPrice:1000000000,version:1},guardian);
+    const spec=withGuardian({...call,gasLimit:gasLimit-(deploymentFallback&&guardian?GUARDIAN_GAS:0),gasPrice:1000000000,version:1},guardian);
     if(BigInt(account.balance)<BigInt(spec.gasLimit)*BigInt(spec.gasPrice)) throw Error('Not enough test EGLD for the maximum fee.');
     return {account,spec};
   }
@@ -47,14 +49,14 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
   return {
     async review(call) {
       const {account,spec}=await inspect(call),tx=buildTransaction(spec,account.nonce);
-      checkTransaction(tx,spec);await simulate(tx);context(call);
+      checkTransaction(tx,spec);if(deploymentFallback)await verifyHistoricalDeployment(call,getJson);else await simulate(tx);context(call);
       const review=Object.freeze({nonce:account.nonce,spec:Object.freeze(spec),call:Object.freeze({...call}),created:Date.now()});reviews.add(review);return review;
     },
     async recheck(review,call) {
       known(review);if(!same(review.call,call)) throw Error('Reviewed call changed.');
       const {account,spec}=await inspect(call);
       if(account.nonce!==review.nonce||!same(spec,review.spec)) throw Error('Wallet nonce or protection changed.');
-      const tx=buildTransaction(spec,account.nonce);checkTransaction(tx,spec);await simulate(tx);context(call);
+      const tx=buildTransaction(spec,account.nonce);checkTransaction(tx,spec);if(deploymentFallback)validateHistoricalProof(deploymentFallback);else await simulate(tx);context(call);
     },
     async sign(review) {
       known(review);context(review.call);
