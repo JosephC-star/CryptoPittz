@@ -1,3 +1,4 @@
+import CycleConfiguration from './CycleConfiguration.jsx';
 import CycleDashboard from './CycleDashboard.jsx';
 import SetupControls from './SetupControls.jsx';
 import {createRoot} from 'react-dom/client';
@@ -40,7 +41,7 @@ function Deployment({config}){
  <p><button disabled={busy} onClick={()=>run(async()=>{const r=await client.current.reconcile();setMessage(r.notice||('Deployment check: '+r.status));})}>Reconcile deployment</button></p>
  {state.history.active&&!state.history.active.txHash&&<section className="claims-review"><p>If submitted, recover its transaction hash from wallet history. If signing was canceled, dismiss old wallet prompts before reviewing a retry at the same nonce.</p><label>Recovered transaction hash<input value={hash} onChange={e=>setHash(e.target.value)} style={{width:'100%'}}/></label><button disabled={busy||!/^[a-f0-9]{64}$/.test(hash)} onClick={()=>run(async()=>{await request('/api/attach',{txHash:hash});setMessage('Hash recorded. Reconcile next.');})}>Record recovered hash</button><button disabled={busy||!canReview} onClick={()=>run(async()=>setReview(await client.current.reviewRetry()))}>Review same-nonce retry</button></section>}
  {state.history.completed&&<section className="claims-review"><h2>Deployment verified</h2><p>Receipt, tested bytecode, constructor values and exact metadata match.</p><a style={{overflowWrap:'anywhere'}} target="_blank" rel="noreferrer" href={'https://devnet-explorer.multiversx.com/accounts/'+state.history.deployedAddress}>{state.history.deployedAddress}</a><p>Keep this address and the deployment journal for schedule setup.</p></section>}
- <SetupControls deployed={state.history.completed} account={account.address} busy={busy} run={run} request={request} setMessage={setMessage}/><p role="status" aria-live="polite">{message}</p><p className="claims-muted">Keep the journal backed up. Signing and sending require your explicit approval. An uncertain attempt blocks a fresh deployment.</p></section><WalletConnectModal open={overlay} anchorRef={anchor} onClose={()=>setOverlay(false)}/></main>;
+ <SetupControls deployed={state.history.completed} account={account.address} busy={busy} run={run} request={request} setMessage={setMessage}/><CycleConfiguration deployed={state.history.completed} refreshKey={state} busy={busy} run={run} request={request} setMessage={setMessage}/><p role="status" aria-live="polite">{message}</p><p className="claims-muted">Keep the journal backed up. Signing and sending require your explicit approval. An uncertain attempt blocks a fresh deployment.</p></section><WalletConnectModal open={overlay} anchorRef={anchor} onClose={()=>setOverlay(false)}/></main>;
 }
 const root=createRoot(document.getElementById('root'));
 async function start(){

@@ -71,6 +71,8 @@ This UI requires the deployment recorded by this local deployment journal. An in
 
 ## Bind the publication package
 
+The deployment page now offers the guided first-cycle handoff described in [first-cycle-setup.md](first-cycle-setup.md), including Central-time inputs, final review and automatic localhost publisher launch. The commands below remain an optional manual fallback.
+
 Once setup reports ready, select explicit test timestamps (Unix seconds in the contract's distribution clock). The binder rereads the fresh funded setup, validates the source package and exact WASM, and emits a new operator package plus manifest:
 
 ```sh

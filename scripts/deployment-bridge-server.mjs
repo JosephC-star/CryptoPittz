@@ -4,6 +4,10 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {readFile,realpath,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep,dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {createCycleConfiguration} from './cycle-configuration.mjs';
+import {createPublicationBridge} from './publication-bridge-server.mjs';
+import {checkLargeRehearsal} from './check-large-rehearsal.mjs';
+import {REHEARSAL} from './build-large-rehearsal.mjs';
 import {buildBootstrapDashboard} from './cycle-dashboard.mjs';
 import {createSetupController} from './setup-controller.mjs';
 import {createDeploymentController} from './deployment-controller.mjs';
@@ -12,8 +16,14 @@ export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=r
  if(resolve(journalPath)===resolve(assets)||resolve(journalPath).startsWith(resolve(assets)+sep))throw Error('Journal must be outside served assets.');
  const deployment=createDeploymentController({plan,pkg,wasm,journalPath,...options});
  const setup=createSetupController({plan,journalPath:journalPath+'.setup.jsonl',getContract:async()=>{const s=await deployment('/api/status',{});return s.history.completed?s.history.deployedAddress:null;},...(options.read?{read:options.read}:{}),...(options.setupCheck?{check:options.setupCheck}:{})});
+ const childBridges=[];
+ const configuration=createCycleConfiguration({plan,pkg,wasm,path:journalPath+'.cycle.json',getReady:async()=>{const s=await setup('/status',{});return s.available&&s.history.completed===2?s.contract:null;},check:options.setupCheck||(contract=>checkLargeRehearsal(plan,contract,options.read?{read:options.read}:{})),startPublisher:async configured=>{
+  const child=createPublicationBridge({manifest:configured.manifest,operatorPackage:configured,expectedCodeHash:REHEARSAL.codeHash,journalPath:journalPath+'.cycle-publication.jsonl',assets});
+  const origin=await child.listen();childBridges.push(child);return {url:origin+'/#session='+child.token};
+ }});
  const api=async(path,body)=>{
-  if(path==='/api/dashboard')return buildBootstrapDashboard(plan,await deployment('/api/status',{}),await setup('/status',{}));
+  if(path==='/api/dashboard')return buildBootstrapDashboard(plan,await deployment('/api/status',{}),await setup('/status',{}),await configuration('/status',{}));
+  if(path.startsWith('/api/cycle/'))return configuration(path.slice('/api/cycle'.length),body);
   return path.startsWith('/api/setup/')?setup(path.slice('/api/setup'.length),body):deployment(path,body);
  };
  let origin,locked=false;
@@ -27,12 +37,12 @@ export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=r
       if(path.startsWith('/api/')){
         const auth=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+token);
         if(req.method!=='POST'||req.headers.origin!==origin||auth.length!==expected.length||!timingSafeEqual(auth,expected)||req.headers['content-type']!=='application/json')return respond(403,{error:'Local session authorization required.'});
-        const exclusive=path!=='/api/dashboard';
+        const exclusive=!['/api/dashboard','/api/status','/api/setup/status','/api/cycle/status','/api/cycle/source'].includes(path);
         if(exclusive&&locked)return respond(409,{error:'Another operation is in progress.'});
         if(exclusive)locked=true;
         try{
           let bytes='';for await(const chunk of req){bytes+=chunk;if(Buffer.byteLength(bytes)>4096)throw Error('Request too large.');}
-          const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly'].includes(k)))throw Error('Unexpected request fields.');
+          const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly','opens','deadline','page','search'].includes(k)))throw Error('Unexpected request fields.');
           return respond(200,await api(path,body));
         }finally{if(exclusive)locked=false;}
       }
@@ -45,6 +55,7 @@ export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=r
       res.writeHead(200,{'Content-Type':type});res.end(content);
     }catch(e){if(!res.headersSent)respond(400,{error:e.message});else res.end();}
   });
+  server.on('close',()=>{for(const child of childBridges)child.server.close();});
   return {server,token,async listen(port=0){
     await new Promise((ok,no)=>{server.once('error',no);server.listen(port,'127.0.0.1',ok);});
     origin='http://127.0.0.1:'+server.address().port;return origin;

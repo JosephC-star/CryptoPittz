@@ -57,14 +57,15 @@ export function buildCycleDashboard(manifest,{report,error,publicationHistory,se
  else{status='settlement-due';next??=action('settle','Review settlement of the unclaimed remainder.','#settlement-controls');}
  return {...base,status,nextAction:next,checkedAt:report.checkedAt,window:{opens:String(manifest.opens),deadline:String(manifest.deadline),distributionNow:s.now,paused:s.paused},totals:{budgetAtomic:s.budget,allocatedAtomic:s.allocated,claimedAtomic:s.claimed,unclaimedAtomic:String(a-c-e),teamAtomic:s.expired,unallocatedAtomic:String(b-a)},notice:'Aggregate contract totals plus verified local journal progress. Full wallet checks and fresh transaction reviews are still required.'};
 }
-export function buildBootstrapDashboard(plan,deployment,setup){
+export function buildBootstrapDashboard(plan,deployment,setup,configuration){
  const d=deployment.history,h=setup.history;
  let status='deployment-needed',next=action('deploy','Review the new Devnet deployment.','#deployment-controls');
  if(d.active){status='deployment-pending';next=action('reconcile-deployment','Reconcile the pending deployment.','#deployment-controls');}
  else if(d.completed){
   if(h?.active){status='setup-pending';next=action('reconcile-setup','Reconcile the pending schedule or funding step.','#setup-controls');}
-  else if(h?.completed===2){status='cycle-configuration-needed';next=action('configure-cycle','Choose test cycle dates and bind the reviewed allocation package.');}
+  else if(h?.completed===2){status='cycle-configuration-needed';next=action('configure-cycle','Choose test cycle dates and bind the reviewed allocation package.','#cycle-configuration');}
   else{status='setup-needed';next=action('setup',h?.completed===1?'Review the test-token reserve funding.':'Review the two-cycle schedule.','#setup-controls');}
  }
+ if(configuration?.configured){status='cycle-configured';next=action('open-publisher','Open the saved cycle in its publishing operator.','#cycle-configuration');}
  return {mode:'bootstrap',status,nextAction:next,cycle:null,contract:d.deployedAddress,token:plan.deployment.token,totals:null,checkedAt:null,window:null,publication:{verifiedSteps:null,totalSteps:plan.source.publicationTransactions,verifiedBatches:null,totalBatches:plan.source.publicationTransactions-2,plannedWallets:plan.source.positiveWalletCount,pending:false},setup:{deploymentVerified:d.completed,verifiedSteps:h?.completed||0,totalSteps:2},notice:'No cycle is configured on this new deployment yet. Planned amounts are not live claims or payouts.'};
 }

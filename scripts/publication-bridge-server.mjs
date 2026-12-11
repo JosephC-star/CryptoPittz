@@ -98,7 +98,7 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
       if(path.startsWith('/api/')){
         const auth=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+token);
         if(req.method!=='POST'||req.headers.origin!==origin||auth.length!==expected.length||!timingSafeEqual(auth,expected)||req.headers['content-type']!=='application/json')return respond(403,{error:'Local session authorization required.'});
-        const exclusive=path!=='/api/dashboard';
+        const exclusive=!['/api/dashboard','/api/status','/api/operator-review','/api/settlement/status'].includes(path);
         if(exclusive&&locked)return respond(409,{error:'Another operation is in progress.'});
         if(exclusive)locked=true;
         try{
