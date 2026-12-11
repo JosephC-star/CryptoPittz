@@ -57,7 +57,17 @@ The checker reads identity and setup state twice and returns only the next unsig
 | Exact full reserve, next week 1, unused Cycle 1 | Choose the test opening/deadline and bind the allocation package |
 | Partial/mismatched/consumed schedule, wrong identity, pause or insufficient funding | Investigate; no candidate call is offered |
 
-Schedule and reserve setup signing is performed in the Explorer in this iteration, **not** by the publisher's endpoint allowlist. The checker never signs, simulates, broadcasts, automatically repeats or resets a setup transaction. Preserve each hash and inspect its successful receipt/results; if an approval outcome is unknown, recover that receipt before another attempt. Re-run the read-only checker after confirmation instead of blindly clicking the same endpoint again.
+Schedule and reserve funding are now available on the **same localhost deployment page** after its deployment journal verifies the new contract. No additional server or port is needed.
+
+1. Review the displayed schedule (50 + 50 PITTZTEST in the retained bundle), the 100 PITTZTEST total reserve and verified contract address; acknowledge those exact amounts.
+2. Select **Review schedule**, inspect the exact `appendSchedule` call and fee cap, approve that single step in xPortal, then **Reconcile setup step**.
+3. Select **Review reserve funding**. This is an explicit zero-native-value ESDT transfer from the owner to `fundReserve`, not an EGLD payment. Review the token, total amount and recipient before approving in xPortal.
+4. Reconcile again. Completion requires the exact funding receipt, finalized API execution results, full reserve views and actual contract PITTZTEST balance. A receipt alone cannot mark funding complete.
+5. Only after both steps verify, choose the test cycle dates and use the binder below. Setup does not open claims or publish allocations.
+
+The durable setup journal is `DEPLOYMENT_JOURNAL.setup.jsonl`, separate from deployment and all existing Cycle 3 journals. Preserve it across server restarts. A canceled/unknown signing attempt blocks new setup calls; recover its hash or explicitly review the same call at the original nonce. Changed nonce/state, failed receipts, partial/consumed setup, insufficient owner test tokens and unavailable gas estimates block progress. No signature, automatic retry or transfer happens on page load.
+
+This UI requires the deployment recorded by this local deployment journal. An independently deployed or already-configured contract is deliberately not silently adopted; inspect and reconcile its original setup evidence first. The two-step controls have local mock/HTTP recovery coverage; live verification on the new contract still depends on a successful Devnet deployment and service availability.
 
 ## Bind the publication package
 

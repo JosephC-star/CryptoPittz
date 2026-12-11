@@ -6,19 +6,20 @@ import {getAccountProvider} from '@multiversx/sdk-dapp/out/providers/helpers/acc
 import {TransactionManager} from '@multiversx/sdk-dapp/out/managers/TransactionManager/TransactionManager';
 import {addressHex,buildTransaction,checkTransaction,getJson} from '../bonez-swap/transactions.js';
 import {guardianForAccount,withGuardian} from '../bonez-swap/guarded.js';
+import {validateSetupCall} from './setup-policy.js';
 import {estimateDeploymentGas} from './deployment-gas.js';
 import {validateDeploymentCall} from './deployment-policy.js';
 const API='https://devnet-api.multiversx.com', GATEWAY='https://devnet-gateway.multiversx.com';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication',deploymentData}) {
+export function createPublicationWallet({owner,contract,gasLimit=60000000,operation='publication',deploymentData,setupConfig}) {
   if(!Number.isSafeInteger(gasLimit)||gasLimit<=0||gasLimit>60000000) throw Error('Invalid publication gas cap.');
-  if(!['publication','settlement','claim','deployment'].includes(operation))throw Error('Unsupported operator mode.');
+  if(!['publication','settlement','claim','deployment','setup'].includes(operation))throw Error('Unsupported operator mode.');
   addressHex(owner);addressHex(contract);
   if(operation==='deployment'&&typeof deploymentData!=='string')throw Error('Pinned deployment data required.');
   function context(call) {
     if(getAccount().address!==owner || getNetworkConfig().network.chainId!=='D') throw Error(operation==='claim'?'Connect the reviewed claimant wallet on Devnet.':'Connect the reviewed owner on Devnet.');
     const endpoint=operation==='claim'?'claim':'expireCycle';
-    const supported=operation==='deployment'?call.data===deploymentData:operation==='publication'?/^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data):
+    const supported=operation==='setup'?validateSetupCall(call,setupConfig):operation==='deployment'?call.data===deploymentData:operation==='publication'?/^(createCycle|addAllocations|sealCycle)@[0-9a-f@]+$/.test(call.data):
       new RegExp('^'+endpoint+'@(?:[0-9a-f]{2}){1,8}$').test(call.data)&&BigInt('0x'+call.data.split('@')[1])>0n;
     if(call.sender!==owner||call.receiver!==contract||call.chainID!=='D'||call.value!=='0'||!supported) throw Error('Unsupported operator call.');
   }
@@ -27,7 +28,7 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
     if(operation==='deployment')await validateDeploymentCall(call);
     let account;
     try{account=await getJson(API+'/accounts/'+owner+'?withGuardianInfo=true');}
-    catch(e){if(operation==='deployment')throw Error('Devnet wallet account lookup failed. Review stopped before signing: '+e.message);throw e;}
+    catch(e){if(['deployment','setup'].includes(operation))throw Error('Devnet wallet account lookup failed. Review stopped before signing: '+e.message);throw e;}
     if(!Number.isSafeInteger(account.nonce)||account.nonce<0) throw Error('Invalid owner nonce.');
     const guardian=guardianForAccount(account,addressHex);
     const spec=withGuardian({...call,gasLimit,gasPrice:1000000000,version:1},guardian);
@@ -35,7 +36,7 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
     return {account,spec};
   }
   async function simulate(tx) {
-    if(operation==='deployment')return estimateDeploymentGas(tx);
+    if(['deployment','setup'].includes(operation))return estimateDeploymentGas(tx,fetch,operation==='setup'?'Setup':'Deployment');
     const payload={...tx.toSendable(),signature:'0'.repeat(128),...(tx.options&2?{guardianSignature:'0'.repeat(128)}:{})};
     const response=await fetch(GATEWAY+'/transaction/cost',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
     const result=await response.json();

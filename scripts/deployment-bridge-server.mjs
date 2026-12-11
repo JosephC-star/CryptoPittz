@@ -4,11 +4,14 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {readFile,realpath,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep,dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {createSetupController} from './setup-controller.mjs';
 import {createDeploymentController} from './deployment-controller.mjs';
 export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=randomBytes(32).toString('hex'),...options}){
  if(!/^[a-f0-9]{64}$/.test(token))throw Error('Invalid session token.');
  if(resolve(journalPath)===resolve(assets)||resolve(journalPath).startsWith(resolve(assets)+sep))throw Error('Journal must be outside served assets.');
- const api=createDeploymentController({plan,pkg,wasm,journalPath,...options});
+ const deployment=createDeploymentController({plan,pkg,wasm,journalPath,...options});
+ const setup=createSetupController({plan,journalPath:journalPath+'.setup.jsonl',getContract:async()=>{const s=await deployment('/api/status',{});return s.history.completed?s.history.deployedAddress:null;},...(options.read?{read:options.read}:{}),...(options.setupCheck?{check:options.setupCheck}:{})});
+ const api=(path,body)=>path.startsWith('/api/setup/')?setup(path.slice('/api/setup'.length),body):deployment(path,body);
  let origin,locked=false;
   const server=createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');

@@ -7,6 +7,7 @@ export function createPublisherClient({request,wallet,stopStore}) {
       const remote=await request('/api/review',{});
       if(!remote.call){review=null;return remote;}
       const local=await wallet.review(remote.call);
+      if(remote.expectedNonce!==undefined&&local.nonce!==remote.expectedNonce)throw Error('Wallet nonce changed. Review again before signing.');
       review={...remote,local};return {...remote,nonce:local.nonce,spec:local.spec};
     },
     async reviewRetry(){
