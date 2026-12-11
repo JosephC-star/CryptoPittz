@@ -38,6 +38,7 @@ test('guardian protection is retained in unsigned estimation and maximum-fee che
 test('cost responses containing VM errors cannot satisfy wallet simulation',()=>{
  for(const result of [{code:'error',data:{txGasUnits:1}},{code:'successful',data:{txGasUnits:1,logs:{events:[{identifier:'signalError'}]}}},{txGasUnits:1,smartContractResults:{r:{returnCode:'user error'}}},{txGasUnits:1,smartContractResults:{r:{status:'failed'}}},{txGasUnits:1,logs:{events:'malformed'}},{txGasUnits:1,smartContractResults:'malformed'}])assert.throws(()=>validateGasEstimate(result,60000000),/blocked/);
  assert.equal(validateGasEstimate({code:'successful',data:{txGasUnits:41000000,logs:{events:[{identifier:'writeLog'}]}}},60000000),41000000);
+ assert.equal(validateGasEstimate({code:'successful',data:{txGasUnits:50000,returnMessage:'',smartContractResults:null,logs:{events:null}},error:''},60000000),50000);
 });
 test('local readiness endpoint requires authorization and writes no deployment journal',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'pittz-ready-'));t.after(()=>rm(dir,{recursive:true,force:true}));const journalPath=join(dir,'deploy.jsonl'),r=reader({failDeploy:true}),bridge=createDeploymentBridge({plan,pkg,wasm,journalPath,assets:'.',read:r.read}),origin=await bridge.listen();t.after(()=>new Promise(resolve=>bridge.server.close(resolve)));
