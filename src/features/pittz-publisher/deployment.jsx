@@ -1,3 +1,4 @@
+import CycleDashboard from './CycleDashboard.jsx';
 import SetupControls from './SetupControls.jsx';
 import {createRoot} from 'react-dom/client';
 import {useRef,useState} from 'react';
@@ -28,9 +29,9 @@ function Deployment({config}){
  }
  async function run(action){if(lock.current)return;lock.current=true;setBusy(true);try{await action();}catch(e){setReview(null);setMessage(e.message+' If signing began, reconcile before trying again.');}finally{try{setState(await request('/api/status'));}catch{setMessage('Server unavailable. Preserve the journal and inspect wallet history.');}lock.current=false;setBusy(false);}}
  const canReview=state.acknowledged&&account.address===DEPLOYMENT.owner&&!state.history.completed;
- return <main className="claims-shell"><section className="claims-card"><p className="claims-eyebrow">DEVNET · TEST TOKENS ONLY</p><h1>Deploy the rehearsal contract</h1><p>This creates a new contract. Schedule setup, funding and allocations are separate steps.</p>
+ return <main className="claims-shell"><section className="claims-card"><p className="claims-eyebrow">DEVNET · TEST TOKENS ONLY</p><h1>Deploy the rehearsal contract</h1><CycleDashboard request={request} refreshKey={state} busy={busy}/><p>This creates a new contract. Schedule setup, funding and allocations are separate steps.</p>
  <div style={{overflowWrap:'anywhere'}}><p>Owner: {DEPLOYMENT.owner}</p><p>Fixed team wallet: {DEPLOYMENT.team}</p><p>Reward token: {DEPLOYMENT.token}</p><p>Tested WASM SHA-256: {DEPLOYMENT.wasmSha256}</p></div>
- <h2>Contract settings</h2><ul><li>Readable: on</li><li>Upgradeable: off</li><li>Payable: off</li><li>Payable by smart contracts: off</li></ul><p>Exact metadata: <strong>0400</strong>. Native transfer: <strong>0 test EGLD</strong>.</p>
+ <h2 id="deployment-controls">Contract settings</h2><ul><li>Readable: on</li><li>Upgradeable: off</li><li>Payable: off</li><li>Payable by smart contracts: off</li></ul><p>Exact metadata: <strong>0400</strong>. Native transfer: <strong>0 test EGLD</strong>.</p>
  {!state.acknowledged&&<><label><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/> I reviewed these Devnet deployment settings.</label><p><button disabled={busy||!checked} onClick={()=>run(async()=>{await request('/api/acknowledge',{reviewSha256:config.binding,acknowledgeTestOnly:true});setMessage('Settings acknowledged for this session.');})}>Acknowledge settings</button></p></>}
  <p>{account.address===DEPLOYMENT.owner?'Configured owner connected.':account.address?'Different wallet connected.':'Wallet disconnected.'}</p><p>Journal: {state.history.status}</p>
  <button disabled={busy} onClick={()=>run(async()=>{setReview(null);if(account.address)await disconnectWallet();setOverlay(!hasWalletBridge());try{await loginWithWallet(anchor.current);}finally{anchor.current?.replaceChildren();setOverlay(false);}})}>Connect xPortal</button>

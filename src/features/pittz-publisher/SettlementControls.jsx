@@ -12,7 +12,7 @@ export default function SettlementControls({config,account,busy,run,request,hist
     client.current=createPublisherClient({request:(path,body)=>request('/api/settlement'+path.slice(4),body),wallet:createPublicationWallet({owner:config.owner,contract:config.contract,operation:'settlement'}),stopStore});
   }
   const act=action=>run(async()=>{try{await action();}catch(e){setReview(null);throw e;}});
-  return <section className="claims-review"><h2>Settle unclaimed rewards</h2>
+  return <section id="settlement-controls" className="claims-review"><h2>Settle unclaimed rewards</h2>
     <p>Devnet test tokens only. Settlement is a separate transaction after the contract’s distribution clock reaches the deadline. A paused distribution clock may delay it.</p>
     <p>Settlement journal: <strong>{history?.completed?'verified complete':history?.status||'idle'}</strong></p>
     <button disabled={busy||!!history?.active||history?.completed} onClick={()=>act(async()=>{setMessage('Checking the cycle deadline, claimed total and fixed team wallet…');const r=await client.current.review();setReview(r);setMessage(r.call?'Review the actual unclaimed amount below.':r.reason||r.status);})}>Review settlement</button>

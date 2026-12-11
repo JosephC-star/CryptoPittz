@@ -1,4 +1,5 @@
 // Local-only Devnet journal bridge. No private keys or wallet signatures are accepted.
+import {readCycleSummary,buildCycleDashboard} from './cycle-dashboard.mjs';
 import {createSettlementController} from './settlement-controller.mjs';
 import {createServer} from 'node:http';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
@@ -14,7 +15,7 @@ import {reconcileSubmittedStep} from './submit-reserve-publication.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validHash=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h);
 export function createPublicationBridge({manifest,journalPath,expectedCodeHash,assets,
-  token=randomBytes(32).toString('hex'),operatorPackage,readNonce,settlementCheck,settlementRead,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
+  token=randomBytes(32).toString('hex'),operatorPackage,dashboardCheck=()=>readCycleSummary(manifest,{expectedCodeHash}),readNonce,settlementCheck,settlementRead,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
   buildReservePublicationPlan(manifest,{distributionNow:0});
   if(!/^[a-f0-9]{64}$/.test(token))throw Error('A 32-byte session token is required.');
   if(manifest.source?.kind===OPERATOR_SOURCE&&!operatorPackage)throw Error('This manifest requires its exact operator-review package.');
@@ -26,6 +27,11 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
   const settlement=createSettlementController({manifest,journalPath:journalPath+'.settlement.jsonl',expectedCodeHash,publicationHistory:history,...(settlementCheck?{check:settlementCheck}:{}),...(settlementRead?{read:settlementRead}:{})});
   const stateChoice=async()=>reconcilePublication(manifest,(await check()).state);
   const api=async(path,body)=>{
+    if(path==='/api/dashboard'){
+      const publicationHistory=await history(),settlementHistory=(await settlement('/status',{})).history;let report,error;
+      try{report=await dashboardCheck();}catch(e){error=e.message;}
+      return buildCycleDashboard(manifest,{report,error,publicationHistory,settlementHistory,allocationAccepted:!operator||operatorStatus().accepted});
+    }
     if(path.startsWith('/api/settlement/'))return settlement(path.slice('/api/settlement'.length),body);
     if(path==='/api/status')return {owner:manifest.owner,contract:manifest.contract,cycle:manifest.cycle,budgetAtomic:manifest.budgetAtomic,history:await history(),settlement:await settlement('/status',{}),operatorReview:operatorStatus()};
     if(path==='/api/operator-review'){
@@ -92,13 +98,14 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
       if(path.startsWith('/api/')){
         const auth=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+token);
         if(req.method!=='POST'||req.headers.origin!==origin||auth.length!==expected.length||!timingSafeEqual(auth,expected)||req.headers['content-type']!=='application/json')return respond(403,{error:'Local session authorization required.'});
-        if(locked)return respond(409,{error:'Another operation is in progress.'});
-        locked=true;
+        const exclusive=path!=='/api/dashboard';
+        if(exclusive&&locked)return respond(409,{error:'Another operation is in progress.'});
+        if(exclusive)locked=true;
         try{
           let bytes='';for await(const chunk of req){bytes+=chunk;if(Buffer.byteLength(bytes)>4096)throw Error('Request too large.');}
           const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly'].includes(k)))throw Error('Unexpected request fields.');
           return respond(200,await api(path,body));
-        }finally{locked=false;}
+        }finally{if(exclusive)locked=false;}
       }
       if(req.method!=='GET'||!assets)return respond(404,{error:'Not found.'});
       const root=await realpath(assets),relative=path==='/'?'publisher-devnet.html':decodeURIComponent(path).slice(1);

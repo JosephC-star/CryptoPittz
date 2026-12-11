@@ -4,6 +4,7 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {readFile,realpath,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep,dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {buildBootstrapDashboard} from './cycle-dashboard.mjs';
 import {createSetupController} from './setup-controller.mjs';
 import {createDeploymentController} from './deployment-controller.mjs';
 export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=randomBytes(32).toString('hex'),...options}){
@@ -11,7 +12,10 @@ export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=r
  if(resolve(journalPath)===resolve(assets)||resolve(journalPath).startsWith(resolve(assets)+sep))throw Error('Journal must be outside served assets.');
  const deployment=createDeploymentController({plan,pkg,wasm,journalPath,...options});
  const setup=createSetupController({plan,journalPath:journalPath+'.setup.jsonl',getContract:async()=>{const s=await deployment('/api/status',{});return s.history.completed?s.history.deployedAddress:null;},...(options.read?{read:options.read}:{}),...(options.setupCheck?{check:options.setupCheck}:{})});
- const api=(path,body)=>path.startsWith('/api/setup/')?setup(path.slice('/api/setup'.length),body):deployment(path,body);
+ const api=async(path,body)=>{
+  if(path==='/api/dashboard')return buildBootstrapDashboard(plan,await deployment('/api/status',{}),await setup('/status',{}));
+  return path.startsWith('/api/setup/')?setup(path.slice('/api/setup'.length),body):deployment(path,body);
+ };
  let origin,locked=false;
   const server=createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
@@ -23,13 +27,14 @@ export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=r
       if(path.startsWith('/api/')){
         const auth=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+token);
         if(req.method!=='POST'||req.headers.origin!==origin||auth.length!==expected.length||!timingSafeEqual(auth,expected)||req.headers['content-type']!=='application/json')return respond(403,{error:'Local session authorization required.'});
-        if(locked)return respond(409,{error:'Another operation is in progress.'});
-        locked=true;
+        const exclusive=path!=='/api/dashboard';
+        if(exclusive&&locked)return respond(409,{error:'Another operation is in progress.'});
+        if(exclusive)locked=true;
         try{
           let bytes='';for await(const chunk of req){bytes+=chunk;if(Buffer.byteLength(bytes)>4096)throw Error('Request too large.');}
           const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly'].includes(k)))throw Error('Unexpected request fields.');
           return respond(200,await api(path,body));
-        }finally{locked=false;}
+        }finally{if(exclusive)locked=false;}
       }
       if(req.method!=='GET'||!assets)return respond(404,{error:'Not found.'});
       const root=await realpath(assets),relative=path==='/'?'deployment-devnet.html':decodeURIComponent(path).slice(1);
