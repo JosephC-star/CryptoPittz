@@ -1,0 +1,8 @@
+import {useState} from 'react';
+export default function ReadinessControls({busy,run,request,setMessage}){
+ const [report,setReport]=useState(null);
+ const estimate=r=>!r?'Not checked':r.ok?'Passed ('+r.gasUnits.toLocaleString('en-US')+' gas units)':r.message;
+ return <section className="claims-review"><h2>Check Devnet readiness</h2><p>Check the network and deployment estimator before connecting xPortal. This check needs no wallet approval and pays no fee.</p><button disabled={busy} onClick={()=>run(async()=>{setReport(null);const r=await request('/api/readiness',{});setReport(r);setMessage(r.deploymentReady?'Readiness passed. Connect the owner and review the deployment.':'Readiness check finished. See the results above before continuing.');})}>Run unsigned readiness check</button>
+ {report&&<><dl className="claims-details"><div><dt>Devnet identity and nonce</dt><dd>{report.identity.ok?'Verified':report.identity.message}</dd></div><div><dt>Small control estimate</dt><dd>{estimate(report.smallEstimate)}</dd></div><div><dt>Deployment estimate</dt><dd>{estimate(report.deploymentEstimate)}</dd></div>{report.sufficientFeeBalance!==undefined&&<div><dt>Test EGLD for maximum fee</dt><dd>{report.sufficientFeeBalance?'Sufficient':'More test EGLD needed'}</dd></div>}</dl><p><strong>{report.deploymentReady?'Ready for wallet review.':'Deployment readiness has not passed.'}</strong></p>{report.smallEstimate?.ok&&!report.deploymentEstimate?.ok&&<p>Small requests are working, but deployment estimation is failing. This result does not mean all of Devnet is unavailable.</p>}<p className="claims-muted">Checked: {new Date(report.checkedAt).toLocaleString('en-US',{timeZone:'America/Chicago',timeZoneName:'short'})}. {report.notice}</p></>}
+ </section>;
+}

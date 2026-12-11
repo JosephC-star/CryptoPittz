@@ -4,6 +4,7 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {readFile,realpath,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep,dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {createDeploymentReadiness} from './deployment-readiness.mjs';
 import {createCycleConfiguration} from './cycle-configuration.mjs';
 import {createPublicationBridge} from './publication-bridge-server.mjs';
 import {checkLargeRehearsal} from './check-large-rehearsal.mjs';
@@ -16,12 +17,14 @@ export function createDeploymentBridge({plan,pkg,wasm,journalPath,assets,token=r
  if(resolve(journalPath)===resolve(assets)||resolve(journalPath).startsWith(resolve(assets)+sep))throw Error('Journal must be outside served assets.');
  const deployment=createDeploymentController({plan,pkg,wasm,journalPath,...options});
  const setup=createSetupController({plan,journalPath:journalPath+'.setup.jsonl',getContract:async()=>{const s=await deployment('/api/status',{});return s.history.completed?s.history.deployedAddress:null;},...(options.read?{read:options.read}:{}),...(options.setupCheck?{check:options.setupCheck}:{})});
+ const readiness=createDeploymentReadiness({plan,pkg,wasm,...(options.read?{read:options.read}:{})});
  const childBridges=[];
  const configuration=createCycleConfiguration({plan,pkg,wasm,path:journalPath+'.cycle.json',getReady:async()=>{const s=await setup('/status',{});return s.available&&s.history.completed===2?s.contract:null;},check:options.setupCheck||(contract=>checkLargeRehearsal(plan,contract,options.read?{read:options.read}:{})),startPublisher:async configured=>{
   const child=createPublicationBridge({manifest:configured.manifest,operatorPackage:configured,expectedCodeHash:REHEARSAL.codeHash,journalPath:journalPath+'.cycle-publication.jsonl',assets});
   const origin=await child.listen();childBridges.push(child);return {url:origin+'/#session='+child.token};
  }});
  const api=async(path,body)=>{
+  if(path==='/api/readiness')return readiness();
   if(path==='/api/dashboard')return buildBootstrapDashboard(plan,await deployment('/api/status',{}),await setup('/status',{}),await configuration('/status',{}));
   if(path.startsWith('/api/cycle/'))return configuration(path.slice('/api/cycle'.length),body);
   return path.startsWith('/api/setup/')?setup(path.slice('/api/setup'.length),body):deployment(path,body);
