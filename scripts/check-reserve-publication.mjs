@@ -57,47 +57,45 @@ async function request(url, body) {
   if (!r.ok) throw Error('Devnet read failed: ' + r.status);
   return r.json();
 }
-export async function checkPublication(manifest, {expectedCodeHash, read = request} = {}) {
+export async function checkPublication(manifest, {expectedCodeHash, read = request, onProgress = () => {}, concurrency = 8} = {}) {
+  const started=Date.now();let queries=0;
+  if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8)throw Error('Read concurrency must be between 1 and 8.');
+  const progress=detail=>onProgress({...detail,queries,elapsedMs:Date.now()-started});
+  async function parallel(items,fn){let next=0,failed=false;const out=new Array(items.length);const workers=Array.from({length:Math.min(concurrency,items.length)},async()=>{while(!failed){const i=next++;if(i>=items.length)return;try{out[i]=await fn(items[i],i);}catch(e){failed=true;throw e;}}});const results=await Promise.allSettled(workers),error=results.find(r=>r.status==='rejected');if(error)throw error.reason;return out;}
   buildReservePublicationPlan(manifest, {distributionNow: 0});
   if (typeof expectedCodeHash !== 'string' || !expectedCodeHash.length) throw Error('Independently verified deployed codeHash required.');
   const vm = async (funcName, args = [], type = 'integer') => {
-    const r = await read(GATEWAY + '/vm-values/query', {scAddress: manifest.contract, funcName, args});
+    queries++;const r = await read(GATEWAY + '/vm-values/query', {scAddress: manifest.contract, funcName, args});
     if (r.code !== 'successful' || r.data?.data?.returnCode !== 'ok') throw Error('VM query failed: ' + funcName);
     return decodeView(r.data.data.returnData, type);
   };
   const identity = async () => {
-    const net = await read(GATEWAY + '/network/config');
-    const account = await read(API + '/accounts/' + manifest.contract);
-    const token = await read(API + '/tokens/' + manifest.token);
+    const [net,account,token]=await parallel([GATEWAY+'/network/config',API+'/accounts/'+manifest.contract,API+'/tokens/'+manifest.token],url=>{queries++;return read(url);});
     if (net.data?.config?.erd_chain_id !== 'D' || account.ownerAddress !== manifest.owner || account.codeHash !== expectedCodeHash || token.identifier !== manifest.token || token.decimals !== 6) throw Error('Network, owner, deployed code or token metadata mismatch.');
     if (await vm('getRewardToken', [], 'text') !== manifest.token || await vm('getTeamWallet', [], 'hex32') !== decodeAddress(manifest.team).toString('hex')) throw Error('Contract token or team mismatch.');
   };
   const c = hex(manifest.cycle), w = hex(manifest.scheduleWeek);
-  const snapshot = async () => {
+  const snapshot = async pass => {
+    progress({stage:'contract',pass,completed:0,total:manifest.allocations.length});
     const s = {};
-    for (const [key, name, args, type] of [
+    const fields = [
       ['now','getDistributionTime',[]], ['paused','isPaused',[],'bool'], ['reserveFunded','isReserveFunded',[],'bool'],
       ['nextWeek','getNextWeek',[]], ['scheduledBudget','getScheduledBudget',[w]], ['reserve','getReserve',[]], ['nextOpens','getNextPittzOpens',[]],
       ['budget','getBudget',[c]], ['allocated','getAllocated',[c]], ['sealed','isSealed',[c],'bool'], ['closed','isClosed',[c],'bool'], ['canceled','isCanceled',[c],'bool'],
-    ]) s[key] = await vm(name,args,type);
+    ];
+    await parallel(fields,async([key,name,args,type])=>{s[key]=await vm(name,args,type);});
     if (s.budget !== '0') {s.manifest = await vm('getManifest',[c],'hex32'); s.opens = await vm('getOpens',[c]); s.deadline = await vm('getDeadline',[c]);}
     // Bound independent read-only wallet queries while retaining manifest order.
     const rows=[...manifest.allocations].sort((a,b)=>a.wallet < b.wallet ? -1 : 1);
-    s.allocations=new Array(rows.length);let next=0,failed=false;
-    const workers=Array.from({length:Math.min(4,rows.length)},async()=>{
-      while(!failed){const i=next++;if(i>=rows.length)return;
-        try{s.allocations[i]=await vm('getAllocation',[c,decodeAddress(rows[i].wallet).toString('hex')]);}
-        catch(error){failed=true;throw error;}
-      }
-    });
-    const settled=await Promise.allSettled(workers),error=settled.find(r=>r.status==='rejected');
-    if(error)throw error.reason;
+    let completed=0;
+    s.allocations=await parallel(rows,async row=>{const value=await vm('getAllocation',[c,decodeAddress(row.wallet).toString('hex')]);progress({stage:'wallets',pass,completed:++completed,total:rows.length});return value;});
     return s;
   };
-  await identity(); const a = await snapshot(); const b = await snapshot(); await identity();
-  const stable = s => JSON.stringify({...s, now: undefined});
+  progress({stage:'identity',completed:0,total:manifest.allocations.length});
+  await identity(); const a = await snapshot(1); const b = await snapshot(2); await identity();
+  const stable = s => JSON.stringify(Object.fromEntries(Object.keys(s).filter(k=>k!=='now').sort().map(k=>[k,s[k]])));
   if (stable(a) !== stable(b) || BigInt(b.now) < BigInt(a.now)) throw Error('State changed during reads; discard this report and read again.');
-  return {mode:'read-only-devnet-publication-check', checkedAt: new Date().toISOString(), state:b, ...reconcilePublication(manifest,b),
+  return {mode:'read-only-devnet-publication-check', checkedAt: new Date().toISOString(), timing:{elapsedMs:Date.now()-started,queries,walletReads:manifest.allocations.length*2,concurrency}, state:b, ...reconcilePublication(manifest,b),
     caveats:['Reads are not an atomic snapshot or a signing authorization.', 'Eligibility, staged-cycle exclusivity, gas simulation, fresh nonce, pending receipts and final signing-time rechecks remain required.', 'No transaction was signed, submitted or retried.']};
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

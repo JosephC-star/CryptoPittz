@@ -52,6 +52,15 @@ export function createPublicationWallet({owner,contract,gasLimit=60000000,operat
       checkTransaction(tx,spec);if(deploymentFallback)await verifyHistoricalDeployment(call,getJson);else await simulate(tx);context(call);
       const review=Object.freeze({nonce:account.nonce,spec:Object.freeze(spec),call:Object.freeze({...call}),created:Date.now()});reviews.add(review);return review;
     },
+    async renew(review,call) {
+      // Only a journaled publication prepare response may request this renewal.
+      // It grants no send permission and cannot change the exact nonce or payload.
+      if(operation!=='publication'||!reviews.has(review)||!same(review.call,call))throw Error('Unknown prepared publication review.');
+      const {account,spec}=await inspect(call);
+      if(account.nonce!==review.nonce||!same(spec,review.spec))throw Error('Prepared wallet nonce or protection changed.');
+      const tx=buildTransaction(spec,account.nonce);checkTransaction(tx,spec);await simulate(tx);context(call);
+      const renewed=Object.freeze({...review,created:Date.now()});reviews.add(renewed);return renewed;
+    },
     async recheck(review,call) {
       known(review);if(!same(review.call,call)) throw Error('Reviewed call changed.');
       const {account,spec}=await inspect(call);

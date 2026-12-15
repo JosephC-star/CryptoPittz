@@ -13,14 +13,14 @@ const fresh={now:'1796920161',budget:'0',allocated:'0',paused:false,sealed:false
 const created={...fresh,budget:m.budgetAtomic,manifest:p.manifestSha256,opens:String(m.opens),deadline:String(m.deadline),reserve:'0'};
 async function fixture(run){
   const dir=await mkdtemp(join(tmpdir(),'pittz-http-')),journalPath=join(dir,'journal.jsonl');
-  let state=fresh,sends=0,signs=0;
-  const bridge=createPublicationBridge({manifest:m,journalPath,token:'11'.repeat(32),readNonce:async url=>url.includes('/accounts/')?{address:m.owner,nonce:51}:{code:'successful',data:{nonce:51}},check:async()=>({state}),readReceipt:async()=>({code:'successful',data:{transaction:{...p.steps[0].call,hash,nonce:51,status:'success',data:Buffer.from(p.steps[0].call.data).toString('base64')}}})});
+  let state=fresh,sends=0,signs=0,checks=0,now=Date.now(),onCheck=()=>{};
+  const bridge=createPublicationBridge({manifest:m,journalPath,token:'11'.repeat(32),clock:()=>now,readNonce:async url=>url.includes('/accounts/')?{address:m.owner,nonce:51}:{code:'successful',data:{nonce:51}},check:async()=>{checks++;await onCheck(checks);return {state};},readReceipt:async()=>({code:'successful',data:{transaction:{...p.steps[0].call,hash,nonce:51,status:'success',data:Buffer.from(p.steps[0].call.data).toString('base64')}}})});
   const origin=await bridge.listen();
   const headers={'Content-Type':'application/json',Origin:origin,Authorization:'Bearer '+bridge.token};
   const request=async(path,body)=>{const r=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(body)}),data=await r.json();if(!r.ok)throw Error(data.error);return data;};
   const values=new Map(),store={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
-  const wallet={review:async call=>({nonce:51,call,spec:{gasLimit:60000000,gasPrice:1000000000}}),recheck:async()=>{},sign:async()=>{signs++;assert.ok(replayJournal(m,await readJournal(journalPath)).active);return {};},validateSigned:async()=>{},send:async()=>{sends++;state=created;return hash;}};
-  try{await run({bridge,origin,headers,request,store,stopStore:store,wallet,journalPath,setState:s=>{state=s;},counts:()=>({sends,signs})});}
+  const wallet={review:async call=>({nonce:51,call,spec:{gasLimit:60000000,gasPrice:1000000000}}),recheck:async()=>{},renew:async review=>review,sign:async()=>{signs++;assert.ok(replayJournal(m,await readJournal(journalPath)).active);return {};},validateSigned:async()=>{},send:async()=>{sends++;state=created;return hash;}};
+  try{await run({bridge,origin,headers,request,store,stopStore:store,wallet,journalPath,setState:s=>{state=s;},reads:()=>checks,advance:ms=>{now+=ms;},onCheck:fn=>{onCheck=fn;},counts:()=>({sends,signs})});}
   finally{bridge.server.closeAllConnections();await new Promise(ok=>bridge.server.close(ok));await rm(dir,{recursive:true,force:true});}
 }
 test('real HTTP bridge joins browser controller, wallet simulation, disk journal and receipt reconciliation',()=>fixture(async f=>{
@@ -74,4 +74,48 @@ test('canceled signing can explicitly retry the exact nonce through HTTP without
   assert.equal(events.filter(e=>e.kind==='prepare').length,1);
   assert.equal(events.filter(e=>e.kind==='retry-same-nonce').length,1);
   assert.deepEqual(f.counts(),{sends:1,signs:1});
+}));
+
+test('preparation may finish after the initial review lease but renews before wallet signing',()=>fixture(async f=>{
+  f.onCheck(n=>{if(n===2)f.advance(200000);});
+  let renewed=false;
+  f.wallet.renew=async review=>{assert.ok(replayJournal(m,await readJournal(f.journalPath)).active);renewed=true;return review;};
+  const sign=f.wallet.sign;f.wallet.sign=async()=>{assert.equal(renewed,true);return sign();};
+  const client=createPublisherClient(f);const r=await client.review();assert.ok(Number.isFinite(r.expiresAt));
+  assert.equal(await client.submit(),hash);assert.equal((await client.reconcile()).status,'idle');
+}));
+test('expired unsigned reviews stop before any journal preparation',()=>fixture(async f=>{
+  const r=await f.request('/api/review',{});f.advance(180001);
+  await assert.rejects(()=>f.request('/api/prepare',{ticket:r.ticket,nonce:51}),/expired/);
+  assert.equal((await f.request('/api/status',{})).history.active,null);
+}));
+test('renewal cannot change the journaled nonce or payload and never signs on failure',()=>fixture(async f=>{
+  f.wallet.renew=async r=>({...r,nonce:52});
+  const client=createPublisherClient(f);await client.review();await assert.rejects(()=>client.submit(),/Prepared wallet nonce/);
+  assert.deepEqual(f.counts(),{signs:0,sends:0});assert.ok(replayJournal(m,await readJournal(f.journalPath)).active);
+}));
+test('same-nonce send validation uses one fresh scan, retaining nonce checks and call comparison',()=>fixture(async f=>{
+  const sign=f.wallet.sign;f.wallet.sign=async()=>{throw Error('canceled');};
+  const client=createPublisherClient(f);await client.review();await assert.rejects(()=>client.submit(),/canceled/);
+  f.wallet.sign=sign;await client.reviewRetry();await client.submit();
+  assert.equal(f.reads(),5); // review, prepare, retry-review, retry-prepare, before-send
+  assert.deepEqual(f.counts(),{signs:1,sends:1});
+}));
+test('read-only progress exposes completed timings without granting signing',()=>fixture(async f=>{
+  await f.request('/api/review',{});
+  const progress=await f.request('/api/progress',{});
+  assert.equal(progress.running,false);assert.equal(progress.operation,'/api/review');assert.ok(progress.elapsedMs>=0);
+  assert.equal((await f.request('/api/status',{})).history.active,null);assert.deepEqual(f.counts(),{signs:0,sends:0});
+}));
+
+test('progress and status remain readable while a pending review holds the mutation lock',()=>fixture(async f=>{
+  let release,enter;const entered=new Promise(r=>enter=r),blocked=new Promise(r=>release=r);
+  f.onCheck(async n=>{if(n===1){enter();await blocked;}});
+  const pending=f.request('/api/review',{});
+  try{
+    await entered;
+    const progress=await f.request('/api/progress',{});assert.equal(progress.running,true);
+    assert.equal(progress.operation,'/api/review');assert.equal((await f.request('/api/status',{})).history.active,null);
+    await assert.rejects(()=>f.request('/api/review',{}),/operation is in progress/);
+  }finally{release();await pending;}
 }));

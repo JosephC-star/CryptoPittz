@@ -69,7 +69,7 @@ test('reads and checks identity twice, detects changing state, and fails on VM e
   await assert.rejects(()=>checkPublication(m,{expectedCodeHash:'pinned',read:reader({fail:true})}),/VM query failed/);
 });
 
-test('wallet reconciliation uses at most four concurrent reads, preserves order and drains failures',async()=>{
+test('wallet reconciliation uses at most eight concurrent reads, preserves order and drains failures',async()=>{
  const fixture=JSON.parse(await readFile(new URL('../public/staking-preview/claim-fixture.json',import.meta.url))),{decodeAddress}=await import('../scripts/prepare-devnet-claim.mjs');
  const many={...m,budgetAtomic:'36',allocations:fixture.wallets.slice(0,8).map((r,i)=>({wallet:r.wallet,amountAtomic:String(i+1)}))};
  const plan=buildReservePublicationPlan(many,{distributionNow:0}),ordered=JSON.parse(plan.manifestCanonicalJson).allocations,map=new Map(ordered.map((r,i)=>[decodeAddress(r.wallet).toString('hex'),{amount:r.amountAtomic,i}]));
@@ -89,6 +89,6 @@ test('wallet reconciliation uses at most four concurrent reads, preserves order 
   }else value=encode(({getDistributionTime:String(m.opens),isPaused:false,isReserveFunded:true,getNextWeek:'3',getScheduledBudget:'36',getReserve:'0',getNextPittzOpens:'0',getBudget:'36',getAllocated:'36',isSealed:true,isClosed:false,isCanceled:false,getOpens:String(m.opens),getDeadline:String(m.deadline)})[body.funcName]);
   return {code:'successful',data:{data:{returnCode:'ok',returnData:[value]}}};
  };
- const result=await checkPublication(many,{expectedCodeHash:'pinned',read});assert.equal(peak,4);assert.deepEqual(result.state.allocations,ordered.map(r=>r.amountAtomic));assert.equal(allocationCalls,16);
- fail=true;allocationCalls=0;await assert.rejects(()=>checkPublication(many,{expectedCodeHash:'pinned',read}),/wallet read unavailable/);assert.equal(active,0);assert.equal(allocationCalls,4);
+ const updates=[];const result=await checkPublication(many,{expectedCodeHash:'pinned',read,onProgress:p=>updates.push(p)});assert.equal(result.timing.walletReads,16);assert.deepEqual(updates.filter(p=>p.stage==='wallets'&&p.completed===8).map(p=>p.pass),[1,2]);assert.equal(peak,8);assert.deepEqual(result.state.allocations,ordered.map(r=>r.amountAtomic));assert.equal(allocationCalls,16);
+ fail=true;allocationCalls=0;await assert.rejects(()=>checkPublication(many,{expectedCodeHash:'pinned',read}),/wallet read unavailable/);assert.equal(active,0);assert.equal(allocationCalls,8);
 });

@@ -15,18 +15,23 @@ import {reconcileSubmittedStep} from './submit-reserve-publication.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validHash=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h);
 export function createPublicationBridge({manifest,journalPath,expectedCodeHash,assets,
-  token=randomBytes(32).toString('hex'),operatorPackage,dashboardCheck=()=>readCycleSummary(manifest,{expectedCodeHash}),readNonce,settlementCheck,settlementRead,check=()=>checkPublication(manifest,{expectedCodeHash}),readReceipt}) {
+  token=randomBytes(32).toString('hex'),operatorPackage,dashboardCheck=()=>readCycleSummary(manifest,{expectedCodeHash}),readNonce,settlementCheck,settlementRead,check,readReceipt,clock=Date.now}) {
   buildReservePublicationPlan(manifest,{distributionNow:0});
   if(!/^[a-f0-9]{64}$/.test(token))throw Error('A 32-byte session token is required.');
   if(manifest.source?.kind===OPERATOR_SOURCE&&!operatorPackage)throw Error('This manifest requires its exact operator-review package.');
   const operator=manifest.source?.kind===OPERATOR_SOURCE||operatorPackage?bindOperatorPackage(manifest,JSON.parse(JSON.stringify(operatorPackage)),expectedCodeHash):null;
   const initialManifest=JSON.stringify(manifest);
   let origin,locked=false,review=null,allocationAcceptance=null;
+  let activity={running:false,stage:'idle',elapsedMs:0};
+  check ||= ()=>checkPublication(manifest,{expectedCodeHash,onProgress:update=>{activity={...activity,...update};}});
+  const begin=operation=>{activity={operation,running:true,stage:'checking',started:clock(),elapsedMs:0};};
+  const finish=error=>{activity={...activity,running:false,elapsedMs:clock()-activity.started,...(error?{error}:{}),stage:error?'stopped':'complete'};};
   const operatorStatus=()=>operator?{reviewSha256:operator.reviewSha256,accepted:allocationAcceptance?.reviewSha256===operator.reviewSha256,counts:operator.review.counts,totals:operator.review.totals,publicationTransactions:operator.review.estimatedPublicationTransactions,notice:operator.review.notice}:undefined;
   const history=async()=>replayJournal(manifest,await readJournal(journalPath));
   const settlement=createSettlementController({manifest,journalPath:journalPath+'.settlement.jsonl',expectedCodeHash,publicationHistory:history,...(settlementCheck?{check:settlementCheck}:{}),...(settlementRead?{read:settlementRead}:{})});
   const stateChoice=async()=>reconcilePublication(manifest,(await check()).state);
   const api=async(path,body)=>{
+    if(path==='/api/progress')return {...activity,...(activity.running?{elapsedMs:clock()-activity.started}:{})};
     if(path==='/api/dashboard'){
       const publicationHistory=await history(),settlementHistory=(await settlement('/status',{})).history;let report,error;
       try{report=await dashboardCheck();}catch(e){error=e.message;}
@@ -48,14 +53,14 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
     }
     if(path==='/api/retry-review'){
       const retry=await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})});
-      review={ticket:randomBytes(32).toString('hex'),call:retry.call,nonce:retry.nonce,retry:true,created:Date.now(),prepared:false,sendGranted:false};
-      return {ticket:review.ticket,call:review.call,expectedNonce:retry.nonce,retry:true};
+      review={ticket:randomBytes(32).toString('hex'),call:retry.call,nonce:retry.nonce,retry:true,created:clock(),prepared:false,sendGranted:false};
+      return {ticket:review.ticket,call:review.call,expectedNonce:retry.nonce,retry:true,expiresAt:review.created+180000};
     }
     if(path==='/api/review'){
       if((await history()).active)throw Error('An unresolved attempt blocks another review.');
       const choice=await stateChoice();if(!choice.nextCall)throw Error('No publishing step available: '+choice.status);
-      review={ticket:randomBytes(32).toString('hex'),call:choice.nextCall,created:Date.now(),prepared:false,sendGranted:false};
-      return {ticket:review.ticket,call:review.call};
+      review={ticket:randomBytes(32).toString('hex'),call:choice.nextCall,created:clock(),prepared:false,sendGranted:false};
+      return {ticket:review.ticket,call:review.call,expiresAt:review.created+180000};
     }
     if(path==='/api/attach'){
       const h=await history();if(!h.active||!validHash(body.txHash))throw Error('No recoverable attempt or invalid hash.');
@@ -64,7 +69,7 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
     }
     if(path==='/api/reconcile' && !(await history()).active)return {...await history(),notice:'Nothing pending; completed steps remain recorded.'};
     if(path==='/api/reconcile')return reconcileSubmittedStep({manifest,journalPath,expectedCodeHash,check,...(readReceipt?{readReceipt}:{})});
-    if(!review||body.ticket!==review.ticket||Date.now()-review.created>180000)throw Error('Review is missing or expired.');
+    if(!review||body.ticket!==review.ticket||clock()-review.created>180000)throw Error('Review is missing or expired.');
     if(path==='/api/prepare'){
       if(review.prepared||(!review.retry&&(await history()).active))throw Error('An attempt is already recorded.');
       if(!Number.isSafeInteger(body.nonce)||body.nonce<0)throw Error('Invalid reviewed nonce.');
@@ -72,18 +77,18 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
         if(body.nonce!==review.nonce)throw Error('Retry must retain the exact prepared nonce.');
         const retry=await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})});
         const saved=await appendJournal(journalPath,manifest,{kind:'retry-same-nonce',preparedNonce:body.nonce,observedOwnerNonce:retry.nonce,state:retry.state});
-        review.prepared=true;return {recorded:true,history:saved};
+        review.prepared=true;review.created=clock();return {recorded:true,history:saved,renewWalletReview:true};
       }
       const report=await check(),choice=reconcilePublication(manifest,report.state);
       if(!same(choice.nextCall,review.call))throw Error('Publishing state changed during review.');
       const saved=await appendJournal(journalPath,manifest,{kind:'prepare',state:report.state,nonce:body.nonce});
-      review.prepared=true;review.nonce=body.nonce;return {recorded:true,history:saved};
+      review.prepared=true;review.nonce=body.nonce;review.created=clock();return {recorded:true,history:saved,renewWalletReview:true};
     }
     if(path==='/api/before-send'){
       const h=await history();
       if(!review.prepared||review.sendGranted||!h.active||h.active.txHash||h.active.nonce!==review.nonce)throw Error('This attempt cannot be sent again.');
-      if(review.retry)await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})});
-      if(!same((await stateChoice()).nextCall,review.call))throw Error('Publishing state changed while signing.');
+      const choice=review.retry?reconcilePublication(manifest,(await checkSameNonceRetry({manifest,journalPath,expectedCodeHash,check,...(readNonce?{read:readNonce}:{})})).state):await stateChoice();
+      if(!same(choice.nextCall,review.call))throw Error('Publishing state changed while signing.');
       review.sendGranted=true;return {sendOnce:true};
     }
     throw Error('Unknown operation.');
@@ -98,14 +103,14 @@ export function createPublicationBridge({manifest,journalPath,expectedCodeHash,a
       if(path.startsWith('/api/')){
         const auth=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+token);
         if(req.method!=='POST'||req.headers.origin!==origin||auth.length!==expected.length||!timingSafeEqual(auth,expected)||req.headers['content-type']!=='application/json')return respond(403,{error:'Local session authorization required.'});
-        const exclusive=!['/api/dashboard','/api/status','/api/operator-review','/api/settlement/status'].includes(path);
+        const exclusive=!['/api/dashboard','/api/status','/api/progress','/api/operator-review','/api/settlement/status'].includes(path);
         if(exclusive&&locked)return respond(409,{error:'Another operation is in progress.'});
-        if(exclusive)locked=true;
+        if(exclusive){locked=true;begin(path);}
         try{
           let bytes='';for await(const chunk of req){bytes+=chunk;if(Buffer.byteLength(bytes)>4096)throw Error('Request too large.');}
           const body=JSON.parse(bytes);if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['ticket','nonce','txHash','reviewSha256','acknowledgeTestOnly'].includes(k)))throw Error('Unexpected request fields.');
-          return respond(200,await api(path,body));
-        }finally{if(exclusive)locked=false;}
+          const result=await api(path,body);if(exclusive)finish();return respond(200,result);
+        }catch(e){if(exclusive)finish(e.message);throw e;}finally{if(exclusive)locked=false;}
       }
       if(req.method!=='GET'||!assets)return respond(404,{error:'Not found.'});
       const root=await realpath(assets),relative=path==='/'?'publisher-devnet.html':decodeURIComponent(path).slice(1);
