@@ -20,10 +20,8 @@ export function settlementChoice(manifest,state) {
   return {status:'settlement-candidate',amountAtomic,nextCall:plan.settlement.call};
 }
 export const stableSettlement = state => JSON.stringify({...state,now:undefined});
-export async function settlementRequest(url,body) {
-  const r=await fetch(url,{signal:AbortSignal.timeout(15000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
-  if(!r.ok)throw Error('Devnet read failed: '+r.status);return r.json();
-}
+import {devnetRead} from './devnet-read.mjs';
+export const settlementRequest=devnetRead;
 export async function checkSettlement(manifest,{expectedCodeHash,read=settlementRequest}={}) {
   buildReservePublicationPlan(manifest,{distributionNow:0});
   if(typeof expectedCodeHash!=='string'||! /^[A-Za-z0-9+/]{43}=$/.test(expectedCodeHash)||Buffer.from(expectedCodeHash,'base64').toString('base64')!==expectedCodeHash)throw Error('Verified deployed code hash required.');

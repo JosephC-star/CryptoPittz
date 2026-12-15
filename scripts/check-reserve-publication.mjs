@@ -52,11 +52,7 @@ export function reconcilePublication(manifest, state) {
   const index = firstMissing < 0 ? plan.steps.length - 1 : 1 + firstMissing / 50;
   return {status: firstMissing < 0 ? 'seal-candidate' : 'batch-candidate', publicationReady: false, nextCall: plan.steps[index].call};
 }
-async function request(url, body) {
-  const r = await fetch(url, {signal: AbortSignal.timeout(15000), ...(body ? {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)} : {})});
-  if (!r.ok) throw Error('Devnet read failed: ' + r.status);
-  return r.json();
-}
+import {devnetRead as request} from './devnet-read.mjs';
 export async function checkPublication(manifest, {expectedCodeHash, read = request, onProgress = () => {}, concurrency = 8} = {}) {
   const started=Date.now();let queries=0;
   if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8)throw Error('Read concurrency must be between 1 and 8.');

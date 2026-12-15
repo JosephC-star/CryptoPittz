@@ -2,7 +2,7 @@
 import {readJournal,replayJournal} from './publication-receipt-journal.mjs';
 import {buildReservePublicationPlan} from './build-reserve-publication-plan.mjs';
 import {checkPublication,reconcilePublication} from './check-reserve-publication.mjs';
-async function get(url){const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Nonce read failed: '+r.status);return r.json();}
+import {devnetRead as get} from './devnet-read.mjs';
 export async function checkSameNonceRetry({manifest,journalPath,expectedCodeHash,
   check=()=>checkPublication(manifest,{expectedCodeHash}),read=get}) {
   const history=replayJournal(manifest,await readJournal(journalPath)),active=history.active;
