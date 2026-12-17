@@ -1,3 +1,4 @@
+import {isWrappingPair,EGLD_WRAPPER,WRAPPER_CODE_HASH} from './wrapping.js';
 import { Address } from '@multiversx/sdk-core/out/core/address.js';
 import { Transaction } from '@multiversx/sdk-core/out/core/transaction.js';
 import { getAccount } from '@multiversx/sdk-dapp/out/methods/account/getAccount';
@@ -29,6 +30,10 @@ export function checkTransaction(tx,spec,signed=false){
   return checkSwapPayload(tx.toSendable(),spec,signed);
 }
 async function checkFunds(address,review){
+  if(isWrappingPair(review.input,review.output)) {
+    const wrapper=await getJson('https://api.multiversx.com/accounts/'+EGLD_WRAPPER);
+    if(wrapper.address!==EGLD_WRAPPER||wrapper.codeHash!==WRAPPER_CODE_HASH)throw Error('Wrapping contract changed. Wrapping is paused for verification.');
+  }
   const account=await getJson(`https://api.multiversx.com/accounts/${address}?withGuardianInfo=true`);
   if(!Number.isSafeInteger(account.nonce))throw Error('Unable to verify wallet nonce.');
   const guardian=guardianForAccount(account,addressHex);
