@@ -3,7 +3,7 @@ import {validSupportUsd} from '../shared/support-denominations.mjs';
 function key(secret){if(typeof secret!=='string'||secret.length<20)throw Error('Purchase pricing is not configured.');return secret;}
 function mac(payload,secret){return createHmac('sha256',key(secret)).update('pittz-support-preset-v1|'+payload).digest();}
 export function issuePreset({origin,booth,usd,price,address,issued=Date.now()},secret){
- if(!validSupportUsd(usd))throw Error('Choose $10 to $100 in $10 increments.');
+ if(!validSupportUsd(usd))throw Error('Choose $5, or $10 to $100 in $10 increments.');
  if(![1,2].includes(booth)||!Number.isFinite(price)||price<=0||price>1000000)throw Error('Live market pricing is unavailable.');
  const egld_price_usd=price.toFixed(8),scaled=BigInt(egld_price_usd.replace('.',''));
  if(scaled<=0n)throw Error('Live market pricing is unavailable.');
