@@ -1,3 +1,4 @@
+import {isWrappingPair,validateWrappingQuote,EGLD_WRAPPER} from './wrapping.js';
 import { routingToken, validatePair } from './tokens.js';
 export const BONEZ = 'BONEZ-ff9a73';
 export const WEGLD = 'WEGLD-bd4d79';
@@ -22,6 +23,7 @@ const nestedText=s=>(textHex(s).length/2).toString(16).padStart(8,'0')+textHex(s
 const types={ashswap_stablepool:1,ashswap_v2:2,onedex:4,xexchange:5,jexchange_lp:6,jexchange_stablepool:12,jexchange:13,opendex_lp:15};
 // Restrict this initial integration to the regular swap pool types observed in the JEX router ABI.
 export function validateQuote(q, input, amount, addressHex, output = input === 'EGLD' ? BONEZ : 'EGLD') {
+  if(isWrappingPair(input,output))return validateWrappingQuote(q,input,output,amount);
   validatePair(input,output);
   const tokenIn=routingToken(input), tokenOut=routingToken(output);
   if (!q || q.amount_in!==amount || !/^\d+$/.test(q.net_amount_out) || BigInt(q.net_amount_out)<=0n) throw Error('Quote amount mismatch.');
@@ -44,6 +46,7 @@ export function validateQuote(q, input, amount, addressHex, output = input === '
 }
 export function minimum(q, slippage) {
   if(![50,100,200].includes(slippage)) throw Error('Unsupported slippage tolerance.');
+  if(q.kind==='wrap')return q.net_amount_out;
   const min=BigInt(q.net_amount_out)*BigInt(10000-slippage)/10000n;
   if(min<=0n) throw Error('Amount is too small to protect with minimum output.');
   return min.toString();
@@ -52,6 +55,10 @@ export function transactionSpec({q,input,output=input==='EGLD'?BONEZ:'EGLD',amou
   if(!Number.isFinite(created)||created>now||now-created>MAX_AGE) throw Error('Quote expired. Get a fresh quote.');
   validateQuote(q,input,amount,addressHex,output);
   addressHex(address);
+  if(isWrappingPair(input,output)) {
+    const data=input==='EGLD'?'wrapEgld':'ESDTTransfer@'+textHex(WEGLD)+'@'+hex(amount)+'@'+textHex('unwrapEgld');
+    return {sender:address,receiver:EGLD_WRAPPER,value:input==='EGLD'?amount:'0',gasLimit:10000000,gasPrice:1000000000,chainID:'1',version:2,data};
+  }
   const out=output;
   const args=[textHex(out),hex(minimum(q,slippage)),q.amounts_and_routes_payload].join('@');
   const data=input==='EGLD'?'aggregate@'+args:'ESDTTransfer@'+textHex(input)+'@'+hex(amount)+'@'+textHex('aggregate')+'@'+args;

@@ -4,6 +4,7 @@ export const TOKENS = Object.freeze([
  {id:'USDC-c76f1f',symbol:'USDC',name:'Wrapped USDC',decimals:6},
  {id:'BONEZ-ff9a73',symbol:'BONEZ',name:'CryptoPittz BONEZ',decimals:6},
  {id:'WEGLD-bd4d79',symbol:'WEGLD',name:'Wrapped EGLD',decimals:18},
+ {id:'WTAO-4f5363',symbol:'WTAO',name:'Wrapped TAO',decimals:9},
  {id:'MEX-455c57',symbol:'MEX',name:'xExchange',decimals:18},
  {id:'HTM-f51d55',symbol:'HTM',name:'Hatom',decimals:18},
  {id:'ONX-3e51c8',symbol:'ONX',name:'OnionX · OOX',decimals:18},

@@ -1,6 +1,8 @@
+import {isWrappingPair,wrappingQuote} from './wrapping.js';
 import { BONEZ } from './validation.js';
 import { quoteParams } from './tokens.js';
 export async function fetchSwapQuote(input,amount,request=fetch,output=input==='EGLD'?BONEZ:'EGLD') {
+  if(isWrappingPair(input,output))return wrappingQuote(input,output,amount);
   const query=quoteParams(input,output,amount);
   const params=new URLSearchParams({input,output,amount});
   try {
