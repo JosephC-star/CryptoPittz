@@ -2,6 +2,16 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: {
+        main: new URL('./index.html', import.meta.url).pathname,
+        ...((process.env.CONTEXT === 'deploy-preview' || process.env.VITE_CLAIMS_DEVNET === 'true') ? {
+          claimsDevnet: new URL('./claims-devnet.html', import.meta.url).pathname,
+        } : {}),
+      },
+    },
+  },
   plugins: [react(), {
     name: "preview-social-image",
     transformIndexHtml(html) {
@@ -17,5 +27,6 @@ export default defineConfig({
 
   define: {
     global: "globalThis",
+    __PITTZ_CLAIMS_PREVIEW__: JSON.stringify(process.env.CONTEXT === 'deploy-preview' || process.env.VITE_CLAIMS_DEVNET === 'true'),
   },
 });
