@@ -1,3 +1,5 @@
+// Historical payable-create prototype only. NOT compatible with the weekly reserve contract.
+// For the reserve contract use build-reserve-publication-plan.mjs instead.
 // Usage: node scripts/build-devnet-claim-plan.mjs OWNER_WALLET SECOND_TEST_WALLET CONTRACT TEST_TOKEN
 // Produces unsigned devnet call specifications, not signable transactions with stale nonces.
 import {createHash} from 'node:crypto';

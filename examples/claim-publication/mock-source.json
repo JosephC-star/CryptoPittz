@@ -1,0 +1,13 @@
+{
+  "notice": "MOCK ONLY: fabricated test allocations; no NFT eligibility is certified and no publication is authorized.",
+  "allocations": [
+    {
+      "wallet": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n",
+      "amountAtomic": "30000000"
+    },
+    {
+      "wallet": "erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6",
+      "amountAtomic": "20000000"
+    }
+  ]
+}

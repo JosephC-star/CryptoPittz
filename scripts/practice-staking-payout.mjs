@@ -13,7 +13,7 @@ function isContractAddress(wallet) {
   return /^erd1q{12}[qp]/i.test(wallet);
 }
 
-function replayHolding(nft, start, cutoff) {
+export function replayHolding(nft, start, cutoff) {
   if (nft.evidence !== 'verified' || !validState(nft.anchor) || !Array.isArray(nft.events)) return null;
   let {wallet, listed, escrow} = nft.anchor;
   let heldSince = start;

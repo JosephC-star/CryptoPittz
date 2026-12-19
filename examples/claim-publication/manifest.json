@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "mode": "devnet-reserve-allocation-manifest",
+  "chainID": "D",
+  "contract": "erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0",
+  "token": "PITTZTEST-db8f43",
+  "tokenDecimals": 6,
+  "owner": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n",
+  "team": "erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6",
+  "cycle": "3",
+  "scheduleWeek": "2",
+  "opens": 1796921961,
+  "deadline": 1796923161,
+  "budgetAtomic": "50000000",
+  "source": {
+    "kind": "mock",
+    "sha256": "31ffe13f56abb27b7154c8a007c69a8c9bcf28d95b4d5d09f502d47b28f46840"
+  },
+  "allocations": [
+    {
+      "wallet": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n",
+      "amountAtomic": "30000000"
+    },
+    {
+      "wallet": "erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6",
+      "amountAtomic": "20000000"
+    }
+  ]
+}

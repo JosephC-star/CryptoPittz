@@ -1,0 +1,431 @@
+{
+  "mode": "unsigned-devnet-reserve-publication-plan",
+  "publicationReady": false,
+  "eligibilityVerified": false,
+  "manifestCanonicalJson": "{\"schemaVersion\":1,\"mode\":\"devnet-reserve-allocation-manifest\",\"chainID\":\"D\",\"contract\":\"erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0\",\"token\":\"PITTZTEST-db8f43\",\"tokenDecimals\":6,\"owner\":\"erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n\",\"team\":\"erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6\",\"cycle\":\"3\",\"scheduleWeek\":\"2\",\"opens\":1796921961,\"deadline\":1796923161,\"budgetAtomic\":\"50000000\",\"source\":{\"kind\":\"mock\",\"sha256\":\"31ffe13f56abb27b7154c8a007c69a8c9bcf28d95b4d5d09f502d47b28f46840\"},\"allocations\":[{\"wallet\":\"erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n\",\"amountAtomic\":\"30000000\"},{\"wallet\":\"erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6\",\"amountAtomic\":\"20000000\"}]}",
+  "manifestSha256": "d3576a1b8ca901085965a11266d9702067fbc15be741a8840c9e0517f141b5b9",
+  "accountPreconditions": {
+    "address": "erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0",
+    "ownerAddress": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n"
+  },
+  "tokenPreconditions": {
+    "identifier": "PITTZTEST-db8f43",
+    "decimals": 6
+  },
+  "summary": {
+    "cycle": "3",
+    "scheduleWeek": "2",
+    "walletCount": 2,
+    "budgetAtomic": "50000000",
+    "allocationBatchCount": 1,
+    "publicationCallCount": 3
+  },
+  "executionRules": [
+    "No call has been signed, simulated or broadcast by this offline tool.",
+    "Schedule and reserve funding must already exist; this plan never transfers funding into createCycle.",
+    "Read the actual contract distribution clock, token, team, schedule and reserve before execution.",
+    "Independently review eligibility evidence and policy; a supplied SHA256 is only a reference.",
+    "Before each call, check preconditions; obtain a fresh nonce and gas simulation only at signing time.",
+    "After confirmation, verify postconditions and save the receipt. On an uncertain result, reconcile on-chain state; never blindly resend.",
+    "Seal only after every planned wallet amount and total have been verified.",
+    "Settlement amount is live budget minus claimed total, not the full budget. Verify its actual transfer to the fixed team and remaining reserve."
+  ],
+  "steps": [
+    {
+      "label": "Create cycle from the existing reserve",
+      "call": {
+        "sender": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n",
+        "receiver": "erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0",
+        "value": "0",
+        "chainID": "D",
+        "data": "createCycle@03@6b1ada69@6b1adf19@d3576a1b8ca901085965a11266d9702067fbc15be741a8840c9e0517f141b5b9"
+      },
+      "before": [
+        {
+          "funcName": "getRewardToken",
+          "args": [],
+          "operator": "equals",
+          "expected": "PITTZTEST-db8f43"
+        },
+        {
+          "funcName": "getTeamWallet",
+          "args": [],
+          "operator": "equals",
+          "expected": "erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6"
+        },
+        {
+          "funcName": "isPaused",
+          "args": [],
+          "operator": "equals",
+          "expected": false
+        },
+        {
+          "funcName": "isReserveFunded",
+          "args": [],
+          "operator": "equals",
+          "expected": true
+        },
+        {
+          "funcName": "getNextWeek",
+          "args": [],
+          "operator": "equals",
+          "expected": "2"
+        },
+        {
+          "funcName": "getScheduledBudget",
+          "args": [
+            "02"
+          ],
+          "operator": "equals",
+          "expected": "50000000"
+        },
+        {
+          "funcName": "getReserve",
+          "args": [],
+          "operator": "at-least",
+          "expected": "50000000"
+        },
+        {
+          "funcName": "getBudget",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "0"
+        },
+        {
+          "funcName": "getNextPittzOpens",
+          "args": [],
+          "operator": "at-most",
+          "expected": "1796921961"
+        },
+        {
+          "funcName": "getDistributionTime",
+          "args": [],
+          "operator": "less-than",
+          "expected": "1796921961"
+        }
+      ],
+      "after": [
+        {
+          "funcName": "getBudget",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "50000000"
+        },
+        {
+          "funcName": "getOpens",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "1796921961"
+        },
+        {
+          "funcName": "getDeadline",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "1796923161"
+        },
+        {
+          "funcName": "getManifest",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "d3576a1b8ca901085965a11266d9702067fbc15be741a8840c9e0517f141b5b9"
+        },
+        {
+          "funcName": "getAllocated",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "0"
+        }
+      ]
+    },
+    {
+      "label": "Publish allocation batch 1",
+      "call": {
+        "sender": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n",
+        "receiver": "erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0",
+        "value": "0",
+        "chainID": "D",
+        "data": "addAllocations@03@953a99ce161b07bcd255af14d1b5aef2c05df606dbc318057e6caad39bb88bfa@01c9c380@0b5cfd7bf359d880a93c461f40d4862a556500b94ea81a83813923bd5bd36e37@01312d00"
+      },
+      "before": [
+        {
+          "funcName": "getRewardToken",
+          "args": [],
+          "operator": "equals",
+          "expected": "PITTZTEST-db8f43"
+        },
+        {
+          "funcName": "getTeamWallet",
+          "args": [],
+          "operator": "equals",
+          "expected": "erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6"
+        },
+        {
+          "funcName": "isPaused",
+          "args": [],
+          "operator": "equals",
+          "expected": false
+        },
+        {
+          "funcName": "isClosed",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": false
+        },
+        {
+          "funcName": "isSealed",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": false
+        },
+        {
+          "funcName": "getManifest",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "d3576a1b8ca901085965a11266d9702067fbc15be741a8840c9e0517f141b5b9"
+        },
+        {
+          "funcName": "getAllocated",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "0"
+        },
+        {
+          "funcName": "getDistributionTime",
+          "args": [],
+          "operator": "less-than",
+          "expected": "1796921961"
+        },
+        {
+          "funcName": "getAllocation",
+          "args": [
+            "03",
+            "953a99ce161b07bcd255af14d1b5aef2c05df606dbc318057e6caad39bb88bfa"
+          ],
+          "operator": "equals",
+          "expected": "0"
+        },
+        {
+          "funcName": "getAllocation",
+          "args": [
+            "03",
+            "0b5cfd7bf359d880a93c461f40d4862a556500b94ea81a83813923bd5bd36e37"
+          ],
+          "operator": "equals",
+          "expected": "0"
+        }
+      ],
+      "after": [
+        {
+          "funcName": "getAllocated",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "50000000"
+        },
+        {
+          "funcName": "getAllocation",
+          "args": [
+            "03",
+            "953a99ce161b07bcd255af14d1b5aef2c05df606dbc318057e6caad39bb88bfa"
+          ],
+          "operator": "equals",
+          "expected": "30000000"
+        },
+        {
+          "funcName": "getAllocation",
+          "args": [
+            "03",
+            "0b5cfd7bf359d880a93c461f40d4862a556500b94ea81a83813923bd5bd36e37"
+          ],
+          "operator": "equals",
+          "expected": "20000000"
+        }
+      ]
+    },
+    {
+      "label": "Seal the reconciled cycle",
+      "call": {
+        "sender": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n",
+        "receiver": "erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0",
+        "value": "0",
+        "chainID": "D",
+        "data": "sealCycle@03"
+      },
+      "before": [
+        {
+          "funcName": "getRewardToken",
+          "args": [],
+          "operator": "equals",
+          "expected": "PITTZTEST-db8f43"
+        },
+        {
+          "funcName": "getTeamWallet",
+          "args": [],
+          "operator": "equals",
+          "expected": "erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6"
+        },
+        {
+          "funcName": "isPaused",
+          "args": [],
+          "operator": "equals",
+          "expected": false
+        },
+        {
+          "funcName": "isClosed",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": false
+        },
+        {
+          "funcName": "isSealed",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": false
+        },
+        {
+          "funcName": "getManifest",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "d3576a1b8ca901085965a11266d9702067fbc15be741a8840c9e0517f141b5b9"
+        },
+        {
+          "funcName": "getAllocated",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": "50000000"
+        },
+        {
+          "funcName": "getDistributionTime",
+          "args": [],
+          "operator": "less-than",
+          "expected": "1796921961"
+        },
+        {
+          "funcName": "getAllocation",
+          "args": [
+            "03",
+            "953a99ce161b07bcd255af14d1b5aef2c05df606dbc318057e6caad39bb88bfa"
+          ],
+          "operator": "equals",
+          "expected": "30000000"
+        },
+        {
+          "funcName": "getAllocation",
+          "args": [
+            "03",
+            "0b5cfd7bf359d880a93c461f40d4862a556500b94ea81a83813923bd5bd36e37"
+          ],
+          "operator": "equals",
+          "expected": "20000000"
+        }
+      ],
+      "after": [
+        {
+          "funcName": "isSealed",
+          "args": [
+            "03"
+          ],
+          "operator": "equals",
+          "expected": true
+        },
+        {
+          "funcName": "getNextWeek",
+          "args": [],
+          "operator": "equals",
+          "expected": "3"
+        }
+      ]
+    }
+  ],
+  "settlement": {
+    "label": "Settle unclaimed rewards after the deadline",
+    "call": {
+      "sender": "erd1j5afnnskrvrme5j44u2drddw7tq9masxm0p3spt7dj4d8xac30aqsqh66n",
+      "receiver": "erd1qqqqqqqqqqqqqpgqpltywqqq02hk6xlhwvxf9vxe4szg2hzk30aq87k5v0",
+      "value": "0",
+      "chainID": "D",
+      "data": "expireCycle@03"
+    },
+    "before": [
+      {
+        "funcName": "getRewardToken",
+        "args": [],
+        "operator": "equals",
+        "expected": "PITTZTEST-db8f43"
+      },
+      {
+        "funcName": "getTeamWallet",
+        "args": [],
+        "operator": "equals",
+        "expected": "erd1pdw067lnt8vgp2fugc05p4yx9f2k2q9ef65p4qup8y3m6k7ndcmst8l0m6"
+      },
+      {
+        "funcName": "isPaused",
+        "args": [],
+        "operator": "equals",
+        "expected": false
+      },
+      {
+        "funcName": "isClosed",
+        "args": [
+          "03"
+        ],
+        "operator": "equals",
+        "expected": false
+      },
+      {
+        "funcName": "isSealed",
+        "args": [
+          "03"
+        ],
+        "operator": "equals",
+        "expected": true
+      },
+      {
+        "funcName": "getDistributionTime",
+        "args": [],
+        "operator": "at-least",
+        "expected": "1796923161"
+      }
+    ],
+    "after": [
+      {
+        "funcName": "isClosed",
+        "args": [
+          "03"
+        ],
+        "operator": "equals",
+        "expected": true
+      }
+    ]
+  }
+}

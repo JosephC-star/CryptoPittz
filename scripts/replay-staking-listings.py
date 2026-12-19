@@ -17,6 +17,7 @@ VENUES = {
 EVENTS = {
     ("OOX", "auctionToken"): (b"auction_token_event", "opened"),
     ("OOX", "buy"): (b"buy_event", "closed"),
+    ("OOX", "withdraw"): (b"withdraw_event", "closed"),
     ("XOXNO", "listing"): (b"auction_token_event", "opened"),
     ("XOXNO", "withdraw"): (b"withdraw_event", "closed"),
     ("XOXNO", "returnListing"): (b"withdraw_event", "closed"),
